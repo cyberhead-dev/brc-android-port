@@ -102,36 +102,11 @@ ShaderVariantCollection:
       variants:
       - keywords: DIRECTIONAL
         passType: 4
-      - keywords: DIRECTIONAL LIGHTMAP_ON LOD_FADE_CROSSFADE SHADOWS_SCREEN SHADOWS_SHADOWMASK
-        passType: 4
-      - keywords: DIRECTIONAL LIGHTMAP_ON LOD_FADE_CROSSFADE SHADOWS_SCREEN SHADOWS_SHADOWMASK
-          _BRC_EMISSION
-        passType: 4
-      - keywords: DIRECTIONAL LIGHTMAP_ON LOD_FADE_CROSSFADE SHADOWS_SHADOWMASK
-        passType: 4
-      - keywords: DIRECTIONAL LIGHTMAP_ON LOD_FADE_CROSSFADE SHADOWS_SHADOWMASK _BRC_EMISSION
-        passType: 4
       - keywords: DIRECTIONAL LIGHTMAP_ON SHADOWS_SCREEN SHADOWS_SHADOWMASK
-        passType: 4
-      - keywords: DIRECTIONAL LIGHTMAP_ON SHADOWS_SCREEN SHADOWS_SHADOWMASK _BRC_EMISSION
         passType: 4
       - keywords: DIRECTIONAL LIGHTMAP_ON SHADOWS_SHADOWMASK
         passType: 4
-      - keywords: DIRECTIONAL LIGHTMAP_ON SHADOWS_SHADOWMASK _BRC_EMISSION
-        passType: 4
-      - keywords: DIRECTIONAL LOD_FADE_CROSSFADE
-        passType: 4
-      - keywords: DIRECTIONAL LOD_FADE_CROSSFADE SHADOWS_SCREEN
-        passType: 4
-      - keywords: DIRECTIONAL LOD_FADE_CROSSFADE SHADOWS_SCREEN _BRC_EMISSION
-        passType: 4
-      - keywords: DIRECTIONAL LOD_FADE_CROSSFADE _BRC_EMISSION
-        passType: 4
       - keywords: DIRECTIONAL SHADOWS_SCREEN
-        passType: 4
-      - keywords: DIRECTIONAL SHADOWS_SCREEN _BRC_EMISSION
-        passType: 4
-      - keywords: DIRECTIONAL _BRC_EMISSION
         passType: 4
   - first: {fileID: 4800000, guid: 59221c3974f3e224a875614d236b606f, type: 3}
     second:
@@ -205,6 +180,14 @@ ShaderVariantCollection:
         passType: 4
       - keywords: DIRECTIONAL _BRC_EMISSION
         passType: 4
+      - keywords: INSTANCING_ON LOD_FADE_CROSSFADE SHADOWS_DEPTH
+        passType: 8
+      - keywords: INSTANCING_ON SHADOWS_DEPTH
+        passType: 8
+      - keywords: LOD_FADE_CROSSFADE SHADOWS_DEPTH
+        passType: 8
+      - keywords: SHADOWS_DEPTH
+        passType: 8
   - first: {fileID: 4800000, guid: dfed5f467503c134193f655ae1d565f8, type: 3}
     second:
       variants:
@@ -275,6 +258,11 @@ ShaderVariantCollection:
         passType: 8
       - keywords: SHADOWS_DEPTH
         passType: 8
+  - first: {fileID: 4800000, guid: 7d52e3fcf4d0c3e44843117fea310b7c, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 4
   - first: {fileID: 4800000, guid: ef53b449cbb09af43a31625a125a17c5, type: 3}
     second:
       variants:
@@ -347,7 +335,11 @@ ShaderVariantCollection:
         passType: 4
       - keywords: DIRECTIONAL _BRC_EMISSION
         passType: 4
+      - keywords: INSTANCING_ON LOD_FADE_CROSSFADE SHADOWS_DEPTH
+        passType: 8
       - keywords: INSTANCING_ON SHADOWS_DEPTH
+        passType: 8
+      - keywords: LOD_FADE_CROSSFADE SHADOWS_DEPTH
         passType: 8
       - keywords: SHADOWS_DEPTH
         passType: 8
@@ -361,9 +353,17 @@ ShaderVariantCollection:
       variants:
       - keywords: DIRECTIONAL
         passType: 4
+      - keywords: DIRECTIONAL LIGHTMAP_ON LOD_FADE_CROSSFADE SHADOWS_SCREEN SHADOWS_SHADOWMASK
+        passType: 4
+      - keywords: DIRECTIONAL LIGHTMAP_ON LOD_FADE_CROSSFADE SHADOWS_SHADOWMASK
+        passType: 4
       - keywords: DIRECTIONAL LIGHTMAP_ON SHADOWS_SCREEN SHADOWS_SHADOWMASK
         passType: 4
       - keywords: DIRECTIONAL LIGHTMAP_ON SHADOWS_SHADOWMASK
+        passType: 4
+      - keywords: DIRECTIONAL LOD_FADE_CROSSFADE
+        passType: 4
+      - keywords: DIRECTIONAL LOD_FADE_CROSSFADE SHADOWS_SCREEN
         passType: 4
       - keywords: DIRECTIONAL SHADOWS_SCREEN
         passType: 4
@@ -581,6 +581,11 @@ ShaderVariantCollection:
       - keywords: DIRECTIONAL LIGHTMAP_ON SHADOWS_SHADOWMASK
         passType: 4
       - keywords: DIRECTIONAL SHADOWS_SCREEN
+        passType: 4
+  - first: {fileID: 4800000, guid: 154fa6eef999e234da1d12cfe82e35bb, type: 3}
+    second:
+      variants:
+      - keywords: 
         passType: 4
   - first: {fileID: 4800000, guid: 94965d04232611d4e8d0e9e8efd7ce61, type: 3}
     second:

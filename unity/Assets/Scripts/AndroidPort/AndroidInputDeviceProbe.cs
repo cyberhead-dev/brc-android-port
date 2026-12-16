@@ -244,6 +244,19 @@ namespace Reptile.AndroidPort
 			{
 				durationMs = DefaultVibrationDurationMs;
 			}
+			// HAPTIC-1 coalescing: a caller that repeats the exact same pulse
+			// every frame (boost charge, grind rumble, slide scrape) must not
+			// cross JNI again until the previous pulse is about to expire — the
+			// motors are already vibrating and a re-issue would only restart the
+			// envelope. Any change in intensity/duration fires immediately.
+			float now = Time.unscaledTime;
+			if (left == s_lastLeftMotor && right == s_lastRightMotor && durationMs == s_lastDurationMs
+				&& now < s_nextAllowedRumbleTime)
+			{
+				return true;
+			}
+			// Record the coalescing cache only once a vibrator accepts the pulse:
+			// a failed attempt must never suppress subsequent retries.
 			int leftAmplitude = Mathf.Clamp(Mathf.RoundToInt(left * 255f), 1, 255);
 			int rightAmplitude = Mathf.Clamp(Mathf.RoundToInt(right * 255f), 1, 255);
 			if (left <= 0.01f)
@@ -258,6 +271,7 @@ namespace Reptile.AndroidPort
 			{
 				if (TryVibrateGamepad(durationMs, leftAmplitude, rightAmplitude))
 				{
+					RecordAcceptedRumble(left, right, durationMs, now);
 					return true;
 				}
 			}
@@ -274,7 +288,12 @@ namespace Reptile.AndroidPort
 			{
 				systemAccepted = false;
 			}
-			if (!systemAccepted && !s_hapticsFailureLogged)
+			if (systemAccepted)
+			{
+				RecordAcceptedRumble(left, right, durationMs, now);
+				return true;
+			}
+			if (!s_hapticsFailureLogged)
 			{
 				// One-shot diagnostic: if the APK manifest has no
 				// android.permission.VIBRATE both paths throw SecurityException.
@@ -283,7 +302,7 @@ namespace Reptile.AndroidPort
 				s_hapticsFailureLogged = true;
 				Debug.LogWarning("[Android] haptics: no vibrator accepted the request (gamepad vibrator manager and system Vibrator both failed). Check android.permission.VIBRATE in the merged manifest.");
 			}
-			return systemAccepted;
+			return false;
 #else
 			_ = leftMotor;
 			_ = rightMotor;
@@ -300,30 +319,19 @@ namespace Reptile.AndroidPort
 		public static void CancelVibration()
 		{
 #if UNITY_ANDROID && !UNITY_EDITOR
+			// HAPTIC-1: forget the coalescing cache when vibration is stopped, so
+			// an identical pulse immediately after the cancel (e.g. ending a grind
+			// and entering a wallrun) is dispatched instead of being swallowed as a
+			// repeat of the pulse that was just cancelled.
+			ResetRumbleCoalescing();
 			try
 			{
-				if (AndroidDeviceId >= 0)
+				// HAPTIC-1: reuse the cached VibratorManager for the active
+				// device instead of rebuilding the whole class/device chain.
+				AndroidJavaObject vibratorManager = EnsureGamepadVibrators() ? s_gamepadVibratorManager : null;
+				if (vibratorManager != null)
 				{
-					using (AndroidJavaClass versionClass = new AndroidJavaClass("android.os.Build$VERSION"))
-					{
-						if (versionClass.GetStatic<int>("SDK_INT") >= 31)
-						{
-							using (AndroidJavaClass inputDeviceClass = new AndroidJavaClass("android.view.InputDevice"))
-							using (AndroidJavaObject device = inputDeviceClass.CallStatic<AndroidJavaObject>("getDevice", AndroidDeviceId))
-							{
-								if (device != null)
-								{
-									using (AndroidJavaObject vibratorManager = device.Call<AndroidJavaObject>("getVibratorManager"))
-									{
-										if (vibratorManager != null)
-										{
-											vibratorManager.Call("cancel");
-										}
-									}
-								}
-							}
-						}
-					}
+					vibratorManager.Call("cancel");
 				}
 			}
 			catch (Exception)
@@ -332,19 +340,10 @@ namespace Reptile.AndroidPort
 			}
 			try
 			{
-				using (AndroidJavaClass unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-				using (AndroidJavaObject activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+				AndroidJavaObject vibrator = GetSystemVibrator();
+				if (vibrator != null)
 				{
-					if (activity != null)
-					{
-						using (AndroidJavaObject vibrator = activity.Call<AndroidJavaObject>("getSystemService", "vibrator"))
-						{
-							if (vibrator != null)
-							{
-								vibrator.Call("cancel");
-							}
-						}
-					}
+					vibrator.Call("cancel");
 				}
 			}
 			catch (Exception)
@@ -376,6 +375,75 @@ namespace Reptile.AndroidPort
 
 		private static bool s_hapticsFailureLogged;
 
+		// --- HAPTIC-1: cached JNI handles + rumble coalescing -------------
+		//
+		// The old haptics path built a fresh `android.os.Build$VERSION`,
+		// `android.view.InputDevice`, `android.os.VibrationEffect`
+		// (and sometimes `android.os.CombinedVibration` /
+		// `com.unity3d.player.UnityPlayer`) class handle, then re-resolved
+		// `getDevice(id)` → `getVibratorManager()` → `getVibrator(index)`, for
+		// EVERY single rumble request. A held boost/slide fires that call every
+		// frame, i.e. ~10 JNI round trips x 60-120 Hz. Everything below is
+		// resolved once per process (class handles) or once per active device
+		// (the gamepad's VibratorManager / Vibrators) and only invalidated when
+		// `Refresh()` sees a different `AndroidDeviceId`.
+
+		/// <summary><c>Build.VERSION.SDK_INT</c> (-1 = unsupported/unreadable).</summary>
+		private static int s_sdkInt = -1;
+
+		private static bool s_sdkResolved;
+
+		private static AndroidJavaClass s_inputDeviceClass;
+
+		private static AndroidJavaClass s_vibrationEffectClass;
+
+		private static AndroidJavaClass s_combinedVibrationClass;
+
+		private static AndroidJavaClass s_unityPlayerClass;
+
+		/// <summary>System <c>Vibrator</c> (activity.getSystemService), resolved once.</summary>
+		private static AndroidJavaObject s_systemVibrator;
+
+		private static bool s_systemVibratorResolved;
+
+		/// <summary>Device id the cached gamepad vibrator handles belong to.</summary>
+		private static int s_gamepadHapticsResolvedForDeviceId = int.MinValue;
+
+		private static AndroidJavaObject s_gamepadVibratorManager;
+
+		private static int[] s_gamepadVibratorIds;
+
+		private static AndroidJavaObject s_gamepadVibrator0;
+
+		private static AndroidJavaObject s_gamepadVibrator1;
+
+		// Coalescing state: the exact (left, right, duration) of the pulse that
+		// is currently running, plus the earliest time an identical repeat may
+		// cross JNI again.
+		private static float s_lastLeftMotor = -1f;
+
+		private static float s_lastRightMotor = -1f;
+
+		private static int s_lastDurationMs = -1;
+
+		private static float s_nextAllowedRumbleTime;
+
+		private static void RecordAcceptedRumble(float left, float right, int durationMs, float now)
+		{
+			s_lastLeftMotor = left;
+			s_lastRightMotor = right;
+			s_lastDurationMs = durationMs;
+			s_nextAllowedRumbleTime = now + Mathf.Max(0.04f, durationMs * 0.001f - 0.015f);
+		}
+
+		private static void ResetRumbleCoalescing()
+		{
+			s_lastLeftMotor = -1f;
+			s_lastRightMotor = -1f;
+			s_lastDurationMs = -1;
+			s_nextAllowedRumbleTime = 0f;
+		}
+
 		private static void RefreshAndroid()
 		{
 			// Reset first: a pad swap must never keep a previous pad's capabilities.
@@ -392,6 +460,10 @@ namespace Reptile.AndroidPort
 			HasAxisHatX = false;
 			HasAxisHatY = false;
 			HasDistinctStartButton = false;
+			// HAPTIC-1: the cached VibratorManager/Vibrators belong to the id we
+			// are about to throw away. Drop (and dispose) them so the next rumble
+			// resolves the new pad's motors instead of vibrating a stale device.
+			InvalidateGamepadHaptics();
 
 			cachedDevices = ScanGamepads();
 			int slot;
@@ -422,35 +494,37 @@ namespace Reptile.AndroidPort
 
 		private static DeviceCapabilities[] ScanGamepads()
 		{
-			using (AndroidJavaClass inputDeviceClass = new AndroidJavaClass("android.view.InputDevice"))
+			AndroidJavaClass inputDeviceClass = GetInputDeviceClass();
+			if (inputDeviceClass == null)
 			{
-				int[] deviceIds = inputDeviceClass.CallStatic<int[]>("getDeviceIds");
-				if (deviceIds == null || deviceIds.Length == 0)
-				{
-					return null;
-				}
-				int count = 0;
-				DeviceCapabilities[] devices = new DeviceCapabilities[deviceIds.Length];
-				for (int i = 0; i < deviceIds.Length; i++)
-				{
-					DeviceCapabilities capabilities = ReadDevice(inputDeviceClass, deviceIds[i]);
-					if (capabilities != null)
-					{
-						devices[count++] = capabilities;
-					}
-				}
-				if (count == 0)
-				{
-					return null;
-				}
-				if (count != devices.Length)
-				{
-					DeviceCapabilities[] trimmed = new DeviceCapabilities[count];
-					Array.Copy(devices, trimmed, count);
-					devices = trimmed;
-				}
-				return devices;
+				return null;
 			}
+			int[] deviceIds = inputDeviceClass.CallStatic<int[]>("getDeviceIds");
+			if (deviceIds == null || deviceIds.Length == 0)
+			{
+				return null;
+			}
+			int count = 0;
+			DeviceCapabilities[] devices = new DeviceCapabilities[deviceIds.Length];
+			for (int i = 0; i < deviceIds.Length; i++)
+			{
+				DeviceCapabilities capabilities = ReadDevice(inputDeviceClass, deviceIds[i]);
+				if (capabilities != null)
+				{
+					devices[count++] = capabilities;
+				}
+			}
+			if (count == 0)
+			{
+				return null;
+			}
+			if (count != devices.Length)
+			{
+				DeviceCapabilities[] trimmed = new DeviceCapabilities[count];
+				Array.Copy(devices, trimmed, count);
+				devices = trimmed;
+			}
+			return devices;
 		}
 
 		private static DeviceCapabilities ReadDevice(AndroidJavaClass inputDeviceClass, int deviceId)
@@ -658,151 +732,345 @@ namespace Reptile.AndroidPort
 
 		// --- Haptics ---
 
-		private static bool TryVibrateGamepad(int durationMs, int leftAmplitude, int rightAmplitude)
+		/// <summary>HAPTIC-1: <c>android.view.InputDevice</c>, resolved once.</summary>
+		private static AndroidJavaClass GetInputDeviceClass()
 		{
-			if (AndroidDeviceId < 0)
+			if (s_inputDeviceClass == null)
+			{
+				try
+				{
+					s_inputDeviceClass = new AndroidJavaClass("android.view.InputDevice");
+				}
+				catch (Exception)
+				{
+					s_inputDeviceClass = null;
+				}
+			}
+			return s_inputDeviceClass;
+		}
+
+		/// <summary>HAPTIC-1: <c>android.os.VibrationEffect</c>, resolved once.</summary>
+		private static AndroidJavaClass GetVibrationEffectClass()
+		{
+			if (s_vibrationEffectClass == null)
+			{
+				try
+				{
+					s_vibrationEffectClass = new AndroidJavaClass("android.os.VibrationEffect");
+				}
+				catch (Exception)
+				{
+					s_vibrationEffectClass = null;
+				}
+			}
+			return s_vibrationEffectClass;
+		}
+
+		/// <summary>HAPTIC-1: <c>android.os.CombinedVibration</c>, resolved once.</summary>
+		private static AndroidJavaClass GetCombinedVibrationClass()
+		{
+			if (s_combinedVibrationClass == null)
+			{
+				try
+				{
+					s_combinedVibrationClass = new AndroidJavaClass("android.os.CombinedVibration");
+				}
+				catch (Exception)
+				{
+					s_combinedVibrationClass = null;
+				}
+			}
+			return s_combinedVibrationClass;
+		}
+
+		/// <summary>HAPTIC-1: <c>com.unity3d.player.UnityPlayer</c>, resolved once.</summary>
+		private static AndroidJavaClass GetUnityPlayerClass()
+		{
+			if (s_unityPlayerClass == null)
+			{
+				try
+				{
+					s_unityPlayerClass = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+				}
+				catch (Exception)
+				{
+					s_unityPlayerClass = null;
+				}
+			}
+			return s_unityPlayerClass;
+		}
+
+		/// <summary>HAPTIC-1: <c>Build.VERSION.SDK_INT</c>, read once.</summary>
+		private static int GetSdkInt()
+		{
+			if (s_sdkResolved)
+			{
+				return s_sdkInt;
+			}
+			s_sdkResolved = true;
+			try
+			{
+				using (AndroidJavaClass versionClass = new AndroidJavaClass("android.os.Build$VERSION"))
+				{
+					s_sdkInt = versionClass.GetStatic<int>("SDK_INT");
+				}
+			}
+			catch (Exception)
+			{
+				s_sdkInt = -1;
+			}
+			return s_sdkInt;
+		}
+
+		/// <summary>
+		/// HAPTIC-1: the system <c>Vibrator</c> (activity.getSystemService), or
+		/// null when the ROM has none. Resolved exactly once per process.
+		/// </summary>
+		private static AndroidJavaObject GetSystemVibrator()
+		{
+			if (s_systemVibratorResolved)
+			{
+				return s_systemVibrator;
+			}
+			s_systemVibratorResolved = true;
+			AndroidJavaObject activity = null;
+			try
+			{
+				AndroidJavaClass unityPlayer = GetUnityPlayerClass();
+				if (unityPlayer == null)
+				{
+					return null;
+				}
+				activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
+				if (activity == null)
+				{
+					return null;
+				}
+				s_systemVibrator = activity.Call<AndroidJavaObject>("getSystemService", "vibrator");
+			}
+			catch (Exception)
+			{
+				s_systemVibrator = null;
+			}
+			finally
+			{
+				if (activity != null)
+				{
+					activity.Dispose();
+				}
+			}
+			return s_systemVibrator;
+		}
+
+		/// <summary>HAPTIC-1: dispose the per-device gamepad vibrator handles.</summary>
+		private static void DisposeJavaObject(ref AndroidJavaObject handle)
+		{
+			if (handle == null)
+			{
+				return;
+			}
+			try
+			{
+				handle.Dispose();
+			}
+			catch (Exception)
+			{
+			}
+			handle = null;
+		}
+
+		/// <summary>
+		/// HAPTIC-1: forget the active device's VibratorManager/Vibrators. Called
+		/// from <see cref="Refresh"/> (device change or disconnect) and whenever
+		/// the resolutions above fail.
+		/// </summary>
+		private static void InvalidateGamepadHaptics()
+		{
+			s_gamepadHapticsResolvedForDeviceId = int.MinValue;
+			s_gamepadVibratorIds = null;
+			DisposeJavaObject(ref s_gamepadVibrator0);
+			DisposeJavaObject(ref s_gamepadVibrator1);
+			DisposeJavaObject(ref s_gamepadVibratorManager);
+		}
+
+		/// <summary>
+		/// HAPTIC-1: resolve (once per active device) the VibratorManager and the
+		/// per-motor Vibrators of <see cref="AndroidDeviceId"/>. Returns true when
+		/// at least one motor handle is usable; a resolution failure is sticky for
+		/// that device id so a ROM without motors never pays JNI per rumble.
+		/// </summary>
+		private static bool EnsureGamepadVibrators()
+		{
+			if (AndroidDeviceId < 0 || GetSdkInt() < 31)
 			{
 				return false;
 			}
-			using (AndroidJavaClass versionClass = new AndroidJavaClass("android.os.Build$VERSION"))
+			if (s_gamepadHapticsResolvedForDeviceId == AndroidDeviceId)
 			{
-				if (versionClass.GetStatic<int>("SDK_INT") < 31)
-				{
-					return false;
-				}
+				return s_gamepadVibrator0 != null;
 			}
-			using (AndroidJavaClass inputDeviceClass = new AndroidJavaClass("android.view.InputDevice"))
-			using (AndroidJavaObject device = inputDeviceClass.CallStatic<AndroidJavaObject>("getDevice", AndroidDeviceId))
+			InvalidateGamepadHaptics();
+			s_gamepadHapticsResolvedForDeviceId = AndroidDeviceId;
+			AndroidJavaClass inputDeviceClass = GetInputDeviceClass();
+			if (inputDeviceClass == null)
 			{
+				return false;
+			}
+			AndroidJavaObject device = null;
+			try
+			{
+				device = inputDeviceClass.CallStatic<AndroidJavaObject>("getDevice", AndroidDeviceId);
 				if (device == null)
 				{
 					return false;
 				}
-				using (AndroidJavaObject vibratorManager = device.Call<AndroidJavaObject>("getVibratorManager"))
+				s_gamepadVibratorManager = device.Call<AndroidJavaObject>("getVibratorManager");
+				if (s_gamepadVibratorManager == null)
 				{
-					if (vibratorManager == null)
+					return false;
+				}
+				int[] vibratorIds;
+				try
+				{
+					vibratorIds = s_gamepadVibratorManager.Call<int[]>("getVibratorIds");
+				}
+				catch (Exception)
+				{
+					vibratorIds = null;
+				}
+				if (vibratorIds == null || vibratorIds.Length == 0)
+				{
+					return false;
+				}
+				s_gamepadVibratorIds = vibratorIds;
+				s_gamepadVibrator0 = s_gamepadVibratorManager.Call<AndroidJavaObject>("getVibrator", vibratorIds[0]);
+				if (vibratorIds.Length >= 2)
+				{
+					s_gamepadVibrator1 = s_gamepadVibratorManager.Call<AndroidJavaObject>("getVibrator", vibratorIds[1]);
+				}
+			}
+			catch (Exception)
+			{
+				s_gamepadVibratorIds = null;
+				DisposeJavaObject(ref s_gamepadVibrator0);
+				DisposeJavaObject(ref s_gamepadVibrator1);
+				DisposeJavaObject(ref s_gamepadVibratorManager);
+				return false;
+			}
+			finally
+			{
+				if (device != null)
+				{
+					device.Dispose();
+				}
+			}
+			return s_gamepadVibrator0 != null;
+		}
+
+		private static bool TryVibrateGamepad(int durationMs, int leftAmplitude, int rightAmplitude)
+		{
+			if (AndroidDeviceId < 0 || GetSdkInt() < 31)
+			{
+				return false;
+			}
+			if (!EnsureGamepadVibrators())
+			{
+				return false;
+			}
+			AndroidJavaClass vibrationEffectClass = GetVibrationEffectClass();
+			if (vibrationEffectClass == null)
+			{
+				return false;
+			}
+			AndroidJavaObject leftEffect = null;
+			AndroidJavaObject rightEffect = null;
+			try
+			{
+				leftEffect = vibrationEffectClass.CallStatic<AndroidJavaObject>("createOneShot", (long)durationMs, leftAmplitude);
+				rightEffect = vibrationEffectClass.CallStatic<AndroidJavaObject>("createOneShot", (long)durationMs, rightAmplitude);
+				if (leftEffect == null && rightEffect == null)
+				{
+					return false;
+				}
+				if (s_gamepadVibrator1 != null && leftEffect != null && rightEffect != null
+					&& leftAmplitude != rightAmplitude)
+				{
+					// Two independent motors: drive each with its own amplitude so
+					// light/heavy effects stay separable.
+					AndroidJavaClass combinedClass = GetCombinedVibrationClass();
+					if (combinedClass != null)
 					{
-						return false;
-					}
-					int[] vibratorIds;
-					try
-					{
-						vibratorIds = vibratorManager.Call<int[]>("getVibratorIds");
-					}
-					catch (Exception)
-					{
-						vibratorIds = null;
-					}
-					if (vibratorIds == null || vibratorIds.Length == 0)
-					{
-						return false;
-					}
-					using (AndroidJavaClass vibrationEffectClass = new AndroidJavaClass("android.os.VibrationEffect"))
-					{
-						AndroidJavaObject leftEffect = vibrationEffectClass.CallStatic<AndroidJavaObject>("createOneShot", (long)durationMs, leftAmplitude);
-						AndroidJavaObject rightEffect = vibrationEffectClass.CallStatic<AndroidJavaObject>("createOneShot", (long)durationMs, rightAmplitude);
-						try
+						using (AndroidJavaObject parallel = combinedClass.CallStatic<AndroidJavaObject>("startParallel"))
 						{
-							if (leftEffect == null && rightEffect == null)
+							if (parallel != null)
 							{
-								return false;
-							}
-							if (vibratorIds.Length >= 2 && leftEffect != null && rightEffect != null && leftAmplitude != rightAmplitude)
-							{
-								// Two independent motors: drive each with its own
-								// amplitude so light/heavy effects stay separable.
-								using (AndroidJavaClass combinedClass = new AndroidJavaClass("android.os.CombinedVibration"))
-								using (AndroidJavaObject parallel = combinedClass.CallStatic<AndroidJavaObject>("startParallel"))
+								parallel.Call<AndroidJavaObject>("addVibrator", s_gamepadVibratorIds[0], leftEffect);
+								parallel.Call<AndroidJavaObject>("addVibrator", s_gamepadVibratorIds[1], rightEffect);
+								using (AndroidJavaObject combined = parallel.Call<AndroidJavaObject>("combine"))
 								{
-									if (parallel != null)
+									if (combined != null)
 									{
-										parallel.Call<AndroidJavaObject>("addVibrator", vibratorIds[0], leftEffect);
-										parallel.Call<AndroidJavaObject>("addVibrator", vibratorIds[1], rightEffect);
-										using (AndroidJavaObject combined = parallel.Call<AndroidJavaObject>("combine"))
-										{
-											if (combined != null)
-											{
-												vibratorManager.Call("vibrate", combined);
-												return true;
-											}
-										}
+										s_gamepadVibratorManager.Call("vibrate", combined);
+										return true;
 									}
 								}
 							}
-							AndroidJavaObject strongestEffect = (leftAmplitude >= rightAmplitude) ? leftEffect : rightEffect;
-							if (strongestEffect == null)
-							{
-								strongestEffect = rightEffect ?? leftEffect;
-							}
-							if (strongestEffect == null)
-							{
-								return false;
-							}
-							using (AndroidJavaObject vibrator = vibratorManager.Call<AndroidJavaObject>("getVibrator", vibratorIds[0]))
-							{
-								if (vibrator == null)
-								{
-									return false;
-								}
-								vibrator.Call("vibrate", strongestEffect);
-								return true;
-							}
-						}
-						finally
-						{
-							if (leftEffect != null)
-							{
-								leftEffect.Dispose();
-							}
-							if (rightEffect != null)
-							{
-								rightEffect.Dispose();
-							}
 						}
 					}
+				}
+				AndroidJavaObject strongestEffect = (leftAmplitude >= rightAmplitude) ? leftEffect : rightEffect;
+				if (strongestEffect == null)
+				{
+					strongestEffect = rightEffect ?? leftEffect;
+				}
+				if (strongestEffect == null || s_gamepadVibrator0 == null)
+				{
+					return false;
+				}
+				s_gamepadVibrator0.Call("vibrate", strongestEffect);
+				return true;
+			}
+			finally
+			{
+				if (leftEffect != null)
+				{
+					leftEffect.Dispose();
+				}
+				if (rightEffect != null)
+				{
+					rightEffect.Dispose();
 				}
 			}
 		}
 
 		private static bool TryVibrateSystem(int durationMs, int amplitude)
 		{
-			using (AndroidJavaClass unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-			using (AndroidJavaObject activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+			AndroidJavaObject vibrator = GetSystemVibrator();
+			if (vibrator == null)
 			{
-				if (activity == null)
+				return false;
+			}
+			if (GetSdkInt() >= 26)
+			{
+				AndroidJavaClass vibrationEffectClass = GetVibrationEffectClass();
+				if (vibrationEffectClass == null)
 				{
 					return false;
 				}
-				using (AndroidJavaObject vibrator = activity.Call<AndroidJavaObject>("getSystemService", "vibrator"))
+				using (AndroidJavaObject effect = vibrationEffectClass.CallStatic<AndroidJavaObject>("createOneShot", (long)durationMs, amplitude))
 				{
-					if (vibrator == null)
+					if (effect == null)
 					{
 						return false;
 					}
-					int sdkInt;
-					using (AndroidJavaClass versionClass = new AndroidJavaClass("android.os.Build$VERSION"))
-					{
-						sdkInt = versionClass.GetStatic<int>("SDK_INT");
-					}
-					if (sdkInt >= 26)
-					{
-						using (AndroidJavaClass vibrationEffectClass = new AndroidJavaClass("android.os.VibrationEffect"))
-						using (AndroidJavaObject effect = vibrationEffectClass.CallStatic<AndroidJavaObject>("createOneShot", (long)durationMs, amplitude))
-						{
-							if (effect == null)
-							{
-								return false;
-							}
-							vibrator.Call("vibrate", effect);
-							return true;
-						}
-					}
-					// API 24/25 (minSdk is 24): no amplitude control, but a short
-					// pulse is still far better than the old 400 ms buzz.
-					vibrator.Call("vibrate", (long)durationMs);
+					vibrator.Call("vibrate", effect);
 					return true;
 				}
 			}
+			// API 24/25 (minSdk is 24): no amplitude control, but a short
+			// pulse is still far better than the old 400 ms buzz.
+			vibrator.Call("vibrate", (long)durationMs);
+			return true;
 		}
 #endif
 	}

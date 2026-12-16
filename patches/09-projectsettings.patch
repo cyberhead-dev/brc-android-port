@@ -1,5 +1,5 @@
 diff --git a/ProjectSettings/AudioManager.asset b/ProjectSettings/AudioManager.asset
-index 9d1b40b27..209efdc16 100644
+index 9d1b40b..209efdc 100644
 --- a/ProjectSettings/AudioManager.asset
 +++ b/ProjectSettings/AudioManager.asset
 @@ -10,9 +10,9 @@ AudioManager:
@@ -15,7 +15,7 @@ index 9d1b40b27..209efdc16 100644
    m_AmbisonicDecoderPlugin:
    m_DisableAudio: 0
 diff --git a/ProjectSettings/GraphicsSettings.asset b/ProjectSettings/GraphicsSettings.asset
-index 0ef5210aa..aa4d9ce2a 100644
+index 6b7a6ba..09a2b9d 100644
 --- a/ProjectSettings/GraphicsSettings.asset
 +++ b/ProjectSettings/GraphicsSettings.asset
 @@ -11,8 +11,8 @@ GraphicsSettings:
@@ -119,7 +119,7 @@ index 0ef5210aa..aa4d9ce2a 100644
    m_LightsUseColorTemperature: 0
 diff --git a/ProjectSettings/MemorySettings.asset b/ProjectSettings/MemorySettings.asset
 new file mode 100644
-index 000000000..08cb4854c
+index 0000000..08cb485
 --- /dev/null
 +++ b/ProjectSettings/MemorySettings.asset
 @@ -0,0 +1,64 @@
@@ -188,7 +188,7 @@ index 000000000..08cb4854c
 +      m_TempAllocatorSizeBackgroundWorker: -1
 +      m_TempAllocatorSizePreloadManager: -1
 diff --git a/ProjectSettings/Physics2DSettings.asset b/ProjectSettings/Physics2DSettings.asset
-index 6e98dd808..4b97cbd68 100644
+index 6e98dd8..4b97cbd 100644
 --- a/ProjectSettings/Physics2DSettings.asset
 +++ b/ProjectSettings/Physics2DSettings.asset
 @@ -38,7 +38,7 @@ Physics2DSettings:
@@ -201,10 +201,10 @@ index 6e98dd808..4b97cbd68 100644
    m_QueriesStartInColliders: 1
    m_CallbacksOnDisable: 1
 diff --git a/ProjectSettings/ProjectSettings.asset b/ProjectSettings/ProjectSettings.asset
-index 46405b0bb..f7072a2ae 100644
+index 46405b0..8d89250 100644
 --- a/ProjectSettings/ProjectSettings.asset
 +++ b/ProjectSettings/ProjectSettings.asset
-@@ -2,13 +2,9 @@
+@@ -2,20 +2,16 @@
  %TAG !u! tag:unity3d.com,2011:
  --- !u!129 &1
  PlayerSettings:
@@ -220,6 +220,14 @@ index 46405b0bb..f7072a2ae 100644
    AndroidProfiler: 0
    AndroidFilterTouchesWhenObscured: 0
    AndroidEnableSustainedPerformanceMode: 0
+   defaultScreenOrientation: 4
+   targetDevice: 2
+   useOnDemandResources: 0
+-  accelerometerFrequency: 60
++  accelerometerFrequency: 0
+   companyName: Team Reptile
+   productName: Bomb Rush Cyberfunk
+   defaultCursor: {fileID: 0}
 @@ -55,13 +51,13 @@ PlayerSettings:
    m_MTRendering: 1
    mipStripping: 1
@@ -246,7 +254,15 @@ index 46405b0bb..f7072a2ae 100644
    androidResizableWindow: 0
    androidDefaultWindowWidth: 1920
    androidDefaultWindowHeight: 1080
-@@ -87,9 +83,9 @@ PlayerSettings:
+@@ -80,16 +76,16 @@ PlayerSettings:
+   androidFullscreenMode: 1
+   defaultIsNativeResolution: 1
+   macRetinaSupport: 1
+-  runInBackground: 1
++  runInBackground: 0
+   captureSingleScreen: 0
+   muteOtherAudioSources: 0
+   Prepare IOS For Recording: 0
    Force IOS Speakers When Recording: 0
    deferSystemGesturesMode: 0
    hideHomeButton: 0
@@ -296,7 +312,7 @@ index 46405b0bb..f7072a2ae 100644
 +    iPhone: 0
 +    tvOS: 0
 +  overrideDefaultApplicationIdentifier: 1
-+  AndroidBundleVersionCode: 1
++  AndroidBundleVersionCode: 2
 +  AndroidMinSdkVersion: 24
 +  AndroidTargetSdkVersion: 33
    AndroidPreferredInstallLocation: 0
@@ -912,7 +928,7 @@ index 46405b0bb..f7072a2ae 100644
    forceSRGBBlit: 1
    virtualTexturingSupportEnabled: 0
 diff --git a/ProjectSettings/ProjectVersion.txt b/ProjectSettings/ProjectVersion.txt
-index 141f018af..f548f561c 100644
+index 141f018..f548f56 100644
 --- a/ProjectSettings/ProjectVersion.txt
 +++ b/ProjectSettings/ProjectVersion.txt
 @@ -1 +1,2 @@
@@ -920,15 +936,12 @@ index 141f018af..f548f561c 100644
 +m_EditorVersion: 2021.3.27f1
 +m_EditorVersionWithRevision: 2021.3.27f1 (ca3ffb99bcc6)
 diff --git a/ProjectSettings/QualitySettings.asset b/ProjectSettings/QualitySettings.asset
-index 7088a7e70..55a4fd2d4 100644
+index 7088a7e..be16cb3 100644
 --- a/ProjectSettings/QualitySettings.asset
 +++ b/ProjectSettings/QualitySettings.asset
-@@ -14,17 +14,17 @@ QualitySettings:
-     shadowProjection: 1
-     shadowCascades: 4
+@@ -16,15 +16,15 @@ QualitySettings:
      shadowDistance: 50
--    shadowNearPlaneOffset: 3
-+    shadowNearPlaneOffset: 2
+     shadowNearPlaneOffset: 3
      shadowCascade2Split: 0.33333334
 -    shadowCascade4Split: {x: 0.049992166, y: 0.25018334, z: 0.45007497}
 +    shadowCascade4Split: {x: 0.12, y: 0.30, z: 0.58}
@@ -950,9 +963,8 @@ index 7088a7e70..55a4fd2d4 100644
      shadowProjection: 1
      shadowCascades: 4
 -    shadowDistance: 25
--    shadowNearPlaneOffset: 3
 +    shadowDistance: 35
-+    shadowNearPlaneOffset: 2
+     shadowNearPlaneOffset: 3
      shadowCascade2Split: 0.33333334
 -    shadowCascade4Split: {x: 0.06380132, y: 0.19999996, z: 0.4666666}
 +    shadowCascade4Split: {x: 0.12, y: 0.32, z: 0.60}
@@ -979,8 +991,9 @@ index 7088a7e70..55a4fd2d4 100644
      shadowProjection: 1
      shadowCascades: 2
      shadowDistance: 25
-     shadowNearPlaneOffset: 2
+-    shadowNearPlaneOffset: 2
 -    shadowCascade2Split: 0.33333334
++    shadowNearPlaneOffset: 3
 +    shadowCascade2Split: 0.25
      shadowCascade4Split: {x: 0.06666667, y: 0.2, z: 0.46666667}
      shadowmaskMode: 1
@@ -994,6 +1007,15 @@ index 7088a7e70..55a4fd2d4 100644
      billboardsFaceCameraPosition: 1
      vSyncCount: 1
      lodBias: 2
+@@ -122,7 +122,7 @@ QualitySettings:
+     shadowProjection: 1
+     shadowCascades: 1
+     shadowDistance: 10
+-    shadowNearPlaneOffset: 1
++    shadowNearPlaneOffset: 2
+     shadowCascade2Split: 0.33333334
+     shadowCascade4Split: {x: 0.06666667, y: 0.2, z: 0.46666667}
+     shadowmaskMode: 1
 @@ -132,7 +132,7 @@ QualitySettings:
      antiAliasing: 0
      softParticles: 0
@@ -1019,7 +1041,7 @@ index 7088a7e70..55a4fd2d4 100644
      shadowDistance: 25
 -    shadowNearPlaneOffset: 1
 -    shadowCascade2Split: 0.33333334
-+    shadowNearPlaneOffset: 2
++    shadowNearPlaneOffset: 3
 +    shadowCascade2Split: 0.25
      shadowCascade4Split: {x: 0.06666667, y: 0.2, z: 0.46666667}
      shadowmaskMode: 1
@@ -1043,7 +1065,7 @@ index 7088a7e70..55a4fd2d4 100644
      streamingMipmapsActive: 0
      streamingMipmapsAddAllCameras: 1
 diff --git a/ProjectSettings/TimeManager.asset b/ProjectSettings/TimeManager.asset
-index e3de9b918..2456a1497 100644
+index e3de9b9..2456a14 100644
 --- a/ProjectSettings/TimeManager.asset
 +++ b/ProjectSettings/TimeManager.asset
 @@ -4,6 +4,6 @@
@@ -1056,7 +1078,7 @@ index e3de9b918..2456a1497 100644
    Maximum Particle Timestep: 0.03
 diff --git a/ProjectSettings/UnityConnectSettings.asset b/ProjectSettings/UnityConnectSettings.asset
 new file mode 100644
-index 000000000..96df55f7c
+index 0000000..96df55f
 --- /dev/null
 +++ b/ProjectSettings/UnityConnectSettings.asset
 @@ -0,0 +1,36 @@

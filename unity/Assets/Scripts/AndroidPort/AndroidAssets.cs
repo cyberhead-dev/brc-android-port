@@ -253,28 +253,28 @@ namespace Reptile.AndroidPort
 
 			// Dev / fast-iteration overrides are real files: enumerate directly and
 			// let them win over APK StreamingAssets entries of the same bundle name.
-			if (Directory.Exists(AndroidContent.PersistentBundlesDir))
+			// BOOT-1: the listing comes from AndroidContent's one-per-process cache,
+			// shared with GetShippedBundleNames below — the directory used to be
+			// walked twice in this single method.
+			string[] devFiles = AndroidContent.GetPersistentBundleFiles();
+			for (int i = 0; i < devFiles.Length; i++)
 			{
-				string[] devFiles = Directory.GetFiles(AndroidContent.PersistentBundlesDir);
-				for (int i = 0; i < devFiles.Length; i++)
+				if (AndroidContent.IsIgnoredBundleFile(devFiles[i]))
 				{
-					if (AndroidContent.IsIgnoredBundleFile(devFiles[i]))
-					{
-						continue;
-					}
-					string bundleName = Path.GetFileNameWithoutExtension(devFiles[i]);
-					if (preferApkShaders && manifestListsShader && AndroidContent.IsShaderBundleName(bundleName))
-					{
-						// Superseded by the APK-embedded copy (D1-03). The file is
-						// left untouched on disk so it becomes usable again the
-						// moment .use_external_shaders is created.
-						continue;
-					}
-					if (seenBundleNames.Add(bundleName))
-					{
-						paths.Add(devFiles[i]);
-						devOverrideCount++;
-					}
+					continue;
+				}
+				string bundleName = Path.GetFileNameWithoutExtension(devFiles[i]);
+				if (preferApkShaders && manifestListsShader && AndroidContent.IsShaderBundleName(bundleName))
+				{
+					// Superseded by the APK-embedded copy (D1-03). The file is
+					// left untouched on disk so it becomes usable again the
+					// moment .use_external_shaders is created.
+					continue;
+				}
+				if (seenBundleNames.Add(bundleName))
+				{
+					paths.Add(devFiles[i]);
+					devOverrideCount++;
 				}
 			}
 
@@ -327,6 +327,10 @@ namespace Reptile.AndroidPort
 		/// </summary>
 		public void RefreshBundlePathsFromDisk()
 		{
+			// BOOT-1: the setup/import flow just wrote new bundle files, so the
+			// cached persistentDataPath/Assets listing must be rebuilt before the
+			// registry reads it again.
+			AndroidContent.InvalidatePersistentBundleFiles();
 			GenerateBundlesForPlatform();
 			Debug.Log("[Android] Bundle registry refreshed from disk after setup/import (" + AndroidContent.PersistentBundlesDir + ").");
 		}

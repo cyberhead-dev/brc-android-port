@@ -79,14 +79,26 @@ Shader "Reptile/Unlit/Empty ED Swirl" {
                 float2 s = p * float2(0.825, 0.175);
                 float grain = frac(cos(s.x + s.y) * 10.74);
 
+                // G2 (2026-12-14 opt-w2): the ring/edge shaping is LEFT IN FLOAT on
+                // purpose. `ring = ceil(1 - min(sum, 1))` / `edgeMask = ceil(1 - ...)`
+                // are knife-edge binary tests: a 1-ulp difference in the `pow()`
+                // results flips the whole mask, so narrowing this chain to half
+                // (where the exponent `_MainTex_TexelSize.zw * 0.015` is ~1e-5, i.e.
+                // below one fp16 mantissa step) would change pixels. Only the truly
+                // redundant work is removed: `abs(centered)` and the per-axis
+                // exponent are hoisted (identical inputs to both `pow()` pairs —
+                // |a*b| == |a|*b exactly for b > 0, and aa.y >= 0.75 > 0) instead of
+                // being recomputed for the edge term.
+                float2 e = _MainTex_TexelSize.zw * float2(0.015625, 0.01953125);
                 // Texel-scaled edge rings (log2/exp2 power shaping).
                 float2 centered = i.uv * 2.0 - 1.0;
-                float2 ringShape = pow(abs(centered), _MainTex_TexelSize.zw * float2(0.015625, 0.01953125));
+                float2 ac = abs(centered);
+                float2 ringShape = pow(ac, e);
                 float ring = min(ringShape.x + ringShape.y, 1.0);
                 ring = ceil(1.0 - ring);
 
                 float2 aa = (1.0 - distFade.xx) + float2(0.0, 0.25);
-                float2 edge = pow(abs(centered * aa.yy), _MainTex_TexelSize.zw * float2(0.015625, 0.01953125));
+                float2 edge = pow(ac * aa.yy, e);
                 float edgeMask = ceil(1.0 - min(edge.x + edge.y, 1.0));
 
                 float grainRound = floor(grain + 0.5);
@@ -95,7 +107,8 @@ Shader "Reptile/Unlit/Empty ED Swirl" {
                 // ring once: out = m * ring * _Color * _SwirlControl.
                 float mBase = ring - edgeMask;
                 float m = vis * (1.0 - mBase) + mBase * grainRound;
-                // B2: 0/1 masks -> half for the colour mix.
+                // B2: 0/1 masks -> half for the colour mix (exact: 0/1 are
+                // representable, and the product m*ring is a 0/1 gate).
                 half maskMix = (half)(m * ring);
                 half swirlControl = (half)_SwirlControl;
                 return maskMix.xxxx * ((half4)_Color * swirlControl);
@@ -109,3 +122,6 @@ Shader "Reptile/Unlit/Empty ED Swirl" {
 // retained by the project's GraphicsSettings custom lightmap stripping
 // (Baked Non-Directional + Baked Shadowmask). This comment busts Unity's
 // per-source shader build cache so the Android payload recompiles with them.
+// 2026-12-14 opt-w2: G2 hoisted abs()/exponent for the two pow pairs (pow chain stays float)
+//   (cache-bust: forces Unity to recompile this source instead of
+//   reusing the per-source cached payload.)

@@ -19,7 +19,12 @@ Shader "Reptile/Osaka Fog" {
 
         Pass {
             Cull Back
-            ZWrite On
+            // G9 (2026-12-14 opt-w2): ZWrite On -> Off. This is a 9%-alpha
+            // Transparent sheet: writing depth made it occlude every later
+            // transparent/decals behind it (and its own sorting) while contributing
+            // almost no colour. Transparent passes must not pollute the depth buffer;
+            // the blend state and the fog math are untouched.
+            ZWrite Off
             ZTest LEqual
             Blend SrcAlpha OneMinusSrcAlpha
             CGPROGRAM
@@ -69,3 +74,6 @@ Shader "Reptile/Osaka Fog" {
 // retained by the project's GraphicsSettings custom lightmap stripping
 // (Baked Non-Directional + Baked Shadowmask). This comment busts Unity's
 // per-source shader build cache so the Android payload recompiles with them.
+// 2026-12-14 opt-w2: G9 ZWrite On -> Off on the transparent fog sheet
+//   (cache-bust: forces Unity to recompile this source instead of
+//   reusing the per-source cached payload.)

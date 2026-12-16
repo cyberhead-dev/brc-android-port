@@ -322,6 +322,61 @@ namespace Reptile.AndroidPort
 			}
 		}
 
+		/// <summary>
+		/// True when a PHYSICAL gamepad control is active right now (Step 1 seam
+		/// for the Step 2 overlay auto-hide: the overlay hides itself the instant
+		/// the user touches a physical controller). Reads legacy Unity input
+		/// directly and never consults <see cref="VirtualOverride"/>, so virtual
+		/// touch state can never self-trigger it. Active = any face/shoulder /
+		/// trigger / stick-click / START / SELECT button held, either stick past
+		/// 0.25, the HAT pair past 0.25, or either analog trigger past 0.25.
+		/// Zero allocation; safe to poll every frame while the overlay is up.
+		/// </summary>
+		public static bool HasPhysicalGamepadActivityThisFrame()
+		{
+			const float threshold = 0.25f;
+			for (int buttonIndex = 0; buttonIndex <= 11; buttonIndex++)
+			{
+				if (IsButtonHeld(buttonIndex))
+				{
+					return true;
+				}
+			}
+			if (Mathf.Abs(ReadJoystickAxis(MoveXAxis, invert: false)) > threshold)
+			{
+				return true;
+			}
+			if (Mathf.Abs(ReadJoystickAxis(MoveYAxis, InvertLeftY)) > threshold)
+			{
+				return true;
+			}
+			if (Mathf.Abs(ReadJoystickAxis(CameraXAxis, invert: false)) > threshold)
+			{
+				return true;
+			}
+			if (Mathf.Abs(ReadJoystickAxis(CameraYAxis, CameraYInvert)) > threshold)
+			{
+				return true;
+			}
+			if (Mathf.Abs(ReadJoystickAxis(DPadXAxis, invert: false)) > threshold)
+			{
+				return true;
+			}
+			if (Mathf.Abs(ReadJoystickAxis(DPadYAxis, invert: false)) > threshold)
+			{
+				return true;
+			}
+			if (ReadSlideTriggerAxisValue() > threshold)
+			{
+				return true;
+			}
+			if (ReadBoostTriggerAxisValue() > threshold)
+			{
+				return true;
+			}
+			return false;
+		}
+
 		/// <summary>One-line logcat summary of the live input path (Android-only callers).</summary>
 		public static string DescribeInputPath(bool rewiredReady, bool hasRewiredPlayer)
 		{
@@ -352,16 +407,25 @@ namespace Reptile.AndroidPort
 
 		public static float GetAxis(int trInputId)
 		{
+			// Phase 5 virtual-overlay seam (Step 1 magnitude rule): while the
+			// overlay is enabled and actually driving this axis (|v| > 0.001),
+			// the larger of virtual vs physical wins — so a virtual stick /
+			// menu axis drives cleanly while a resting touch stick (0) can
+			// never clobber a physical gamepad. Disabled (the default): one
+			// static branch, zero behavior change.
+			float virtualValue = 0f;
+			bool virtualActive = false;
 			if (VirtualOverride != null && VirtualOverride.IsConnected)
 			{
-				float virtualValue = VirtualOverride.GetAxis(trInputId);
-				if (!Mathf.Approximately(virtualValue, 0f))
-				{
-					RecordAxisSample(trInputId, virtualValue);
-					return virtualValue;
-				}
+				virtualValue = VirtualOverride.GetAxis(trInputId);
+				virtualActive = Mathf.Abs(virtualValue) > 0.001f;
 			}
 			float shaped = ReadShapedAxis(trInputId);
+			if (virtualActive && Mathf.Abs(virtualValue) >= Mathf.Abs(shaped))
+			{
+				RecordAxisSample(trInputId, virtualValue);
+				return virtualValue;
+			}
 			RecordAxisSample(trInputId, shaped);
 			return shaped;
 		}

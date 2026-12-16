@@ -1,5 +1,5 @@
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/AmbientManager.cs b/Assets/Scripts/Assembly-CSharp/Reptile/AmbientManager.cs
-index 6eb1ab976..8bf4a955c 100644
+index 6eb1ab9..8bf4a95 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/AmbientManager.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/AmbientManager.cs
 @@ -40,6 +40,21 @@ namespace Reptile
@@ -61,11 +61,31 @@ index 6eb1ab976..8bf4a955c 100644
  
  		private void StartAmbientTransition(Color light, Color shadow, float duration, AmbientTrigger newAT)
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/CharacterVisual.cs b/Assets/Scripts/Assembly-CSharp/Reptile/CharacterVisual.cs
-index 8006d61f4..979b8c3b7 100644
+index 8006d61..aa9b802 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/CharacterVisual.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/CharacterVisual.cs
-@@ -95,6 +95,14 @@ namespace Reptile
+@@ -93,8 +93,34 @@ namespace Reptile
  
+ 		public Animation boostPackEffectAnimation;
+ 
++#if UNITY_ANDROID && !UNITY_EDITOR
++		/// <summary>
++		/// B-NEW-02 — cached <c>boostIdle</c> animation state. The old code ran
++		/// <c>boostPackEffectAnimation["boostIdle"]</c> (a string-keyed lookup) on
++		/// every boost-state write, i.e. several times per frame while boosting.
++		/// </summary>
++		private AnimationState cachedBoostIdleState;
++
++		/// <summary>B-NEW-02 — last booster animation speed written.</summary>
++		private float appliedBoosterAnimSpeed = float.NaN;
++
++		/// <summary>B-NEW-02 — last boostpack scale written (red + blue effects).</summary>
++		private float appliedBoostpackScale = float.NaN;
++
++		/// <summary>B-NEW-02 — last applied dust emission rate.</summary>
++		private int appliedDustEmissionRate = int.MinValue;
++#endif
++
  		internal float lookAtWeight;
  
 +		/// <summary>
@@ -79,7 +99,180 @@ index 8006d61f4..979b8c3b7 100644
  		internal Vector3 lookAtPos;
  
  		internal bool phoneActive;
-@@ -992,6 +1000,28 @@ namespace Reptile
+@@ -868,18 +894,30 @@ namespace Reptile
+ 			switch (set)
+ 			{
+ 			case BoostpackEffectMode.OFF:
+-				VFX.boostpackEffect.SetActive(value: false);
+-				VFX.boostpackBlueEffect.SetActive(value: false);
++				if (VFX.boostpackEffect.activeSelf)
++				{
++					VFX.boostpackEffect.SetActive(value: false);
++				}
++				if (VFX.boostpackBlueEffect.activeSelf)
++				{
++					VFX.boostpackBlueEffect.SetActive(value: false);
++				}
+ 				break;
+ 			case BoostpackEffectMode.ON:
+ 				if (!VFX.boostpackEffect.activeSelf)
+ 				{
+ 					VFX.boostpackEffect.SetActive(value: true);
+ 				}
+-				VFX.boostpackBlueEffect.SetActive(value: false);
++				if (VFX.boostpackBlueEffect.activeSelf)
++				{
++					VFX.boostpackBlueEffect.SetActive(value: false);
++				}
+ 				break;
+ 			case BoostpackEffectMode.BOOSTING:
+-				VFX.boostpackEffect.SetActive(value: false);
++				if (VFX.boostpackEffect.activeSelf)
++				{
++					VFX.boostpackEffect.SetActive(value: false);
++				}
+ 				if (!VFX.boostpackBlueEffect.activeSelf)
+ 				{
+ 					VFX.boostpackBlueEffect.SetActive(value: true);
+@@ -888,7 +926,7 @@ namespace Reptile
+ 				boosterAnimSpeed = 1.2f;
+ 				break;
+ 			case BoostpackEffectMode.GRIND_CORNERING:
+-				if (boostpackEffectMode != BoostpackEffectMode.GRIND_CORNERING)
++				if (boostpackEffectMode != BoostpackEffectMode.GRIND_CORNERING && VFX.boostpackEffect.activeSelf)
+ 				{
+ 					VFX.boostpackEffect.SetActive(value: false);
+ 				}
+@@ -896,7 +934,10 @@ namespace Reptile
+ 				{
+ 					VFX.boostpackEffect.SetActive(value: true);
+ 				}
+-				VFX.boostpackBlueEffect.SetActive(value: false);
++				if (VFX.boostpackBlueEffect.activeSelf)
++				{
++					VFX.boostpackBlueEffect.SetActive(value: false);
++				}
+ 				num = 1.1f;
+ 				boosterAnimSpeed = 1.2f;
+ 				break;
+@@ -905,7 +946,10 @@ namespace Reptile
+ 				{
+ 					VFX.boostpackEffect.SetActive(value: true);
+ 				}
+-				VFX.boostpackBlueEffect.SetActive(value: false);
++				if (VFX.boostpackBlueEffect.activeSelf)
++				{
++					VFX.boostpackBlueEffect.SetActive(value: false);
++				}
+ 				num = 0.5f;
+ 				boosterAnimSpeed = 0.65f;
+ 				break;
+@@ -914,7 +958,10 @@ namespace Reptile
+ 				{
+ 					VFX.boostpackEffect.SetActive(value: true);
+ 				}
+-				VFX.boostpackBlueEffect.SetActive(value: false);
++				if (VFX.boostpackBlueEffect.activeSelf)
++				{
++					VFX.boostpackBlueEffect.SetActive(value: false);
++				}
+ 				num = 1.65f;
+ 				break;
+ 			}
+@@ -922,24 +969,59 @@ namespace Reptile
+ 			{
+ 				num = overrideScale;
+ 			}
++			// B-NEW-02 — every one of these writes used to happen on every call,
++			// and UpdateBoostpack calls this every frame. Only a real change
++			// crosses into the engine now.
+ 			SetBoosterAnimSpeed(boosterAnimSpeed);
++#if UNITY_ANDROID && !UNITY_EDITOR
++			if (num != appliedBoostpackScale)
++			{
++				appliedBoostpackScale = num;
++				VFX.boostpackEffect.transform.localScale = Vector3.one * num;
++				VFX.boostpackBlueEffect.transform.localScale = new Vector3(num, num * 0.75f, num * 0.75f);
++			}
++#else
+ 			VFX.boostpackEffect.transform.localScale = Vector3.one * num;
+ 			VFX.boostpackBlueEffect.transform.localScale = new Vector3(num, num * 0.75f, num * 0.75f);
++#endif
+ 		}
+ 
+ 		public void SetFrictionEffect(FrictionEffectMode set)
+ 		{
+-			if (hasEffects)
++			if (!hasEffects)
+ 			{
+-				frictionEffectMode = set;
+-				VFX.frictionEffect.SetActive(set == FrictionEffectMode.ON);
+-				VFX.frictionBlueEffect.SetActive(set == FrictionEffectMode.BLUE);
++				return;
++			}
++			frictionEffectMode = set;
++			// B-NEW-02 — SetActive on an unchanged object still costs a native
++			// crossing (and an activation walk); only write on a real change.
++			bool showFriction = set == FrictionEffectMode.ON;
++			bool showFrictionBlue = set == FrictionEffectMode.BLUE;
++			if (VFX.frictionEffect.activeSelf != showFriction)
++			{
++				VFX.frictionEffect.SetActive(showFriction);
++			}
++			if (VFX.frictionBlueEffect.activeSelf != showFrictionBlue)
++			{
++				VFX.frictionBlueEffect.SetActive(showFrictionBlue);
+ 			}
+ 		}
+ 
+ 		public void SetBoosterAnimSpeed(float speed)
+ 		{
++#if UNITY_ANDROID && !UNITY_EDITOR
++			if (cachedBoostIdleState == null)
++			{
++				cachedBoostIdleState = boostPackEffectAnimation["boostIdle"];
++			}
++			if (speed != appliedBoosterAnimSpeed)
++			{
++				appliedBoosterAnimSpeed = speed;
++				cachedBoostIdleState.speed = speed;
++			}
++#else
+ 			boostPackEffectAnimation["boostIdle"].speed = speed;
++#endif
+ 		}
+ 
+ 		public void SetSpraycan(bool set, Characters c = Characters.NONE)
+@@ -957,11 +1039,27 @@ namespace Reptile
+ 			{
+ 				VFX.phone.SetActive(set);
+ 			}
+-			handIKActiveL = !set && moveStyle == MoveStyle.BMX;
++			// B-NEW-02 — the IK flag was rewritten on every call (UpdateHoldProps
++			// calls this every frame while the phone is held); only a real change
++			// needs the write.
++			bool handIkActiveLDesired = !set && moveStyle == MoveStyle.BMX;
++			if (handIKActiveL != handIkActiveLDesired)
++			{
++				handIKActiveL = handIkActiveLDesired;
++			}
+ 		}
+ 
+ 		public void SetDustEmission(int rate)
+ 		{
++#if UNITY_ANDROID && !UNITY_EDITOR
++			// B-NEW-02 — the emission module write is a native struct write; the
++			// callers re-assert the same rate every frame. Skip unchanged values.
++			if (rate == appliedDustEmissionRate && dustParticles != null)
++			{
++				return;
++			}
++			appliedDustEmissionRate = rate;
++#endif
+ 			if (dustParticles == null)
+ 			{
+ 				dustParticles = VFX.dust.GetComponent<ParticleSystem>();
+@@ -992,6 +1090,28 @@ namespace Reptile
  
  		public void InverseKinematics(int layerIndex)
  		{
@@ -108,7 +301,7 @@ index 8006d61f4..979b8c3b7 100644
  			if (phoneActive)
  			{
  				lookAtSubject = VFX.phone;
-@@ -1092,5 +1122,25 @@ namespace Reptile
+@@ -1092,5 +1212,25 @@ namespace Reptile
  			}
  			anim.bodyPosition += bodyPosTarget;
  		}
@@ -135,7 +328,7 @@ index 8006d61f4..979b8c3b7 100644
  	}
  }
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/ExplosionMaterialData.cs b/Assets/Scripts/Assembly-CSharp/Reptile/ExplosionMaterialData.cs
-index 7b695d011..ca5cd43cb 100644
+index 7b695d0..ca5cd43 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/ExplosionMaterialData.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/ExplosionMaterialData.cs
 @@ -4,11 +4,24 @@ namespace Reptile
@@ -178,7 +371,7 @@ index 7b695d011..ca5cd43cb 100644
  	}
  }
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/Explosive.cs b/Assets/Scripts/Assembly-CSharp/Reptile/Explosive.cs
-index 4c64b14f6..1c6528fdf 100644
+index 4c64b14..1c6528f 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/Explosive.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/Explosive.cs
 @@ -35,6 +35,21 @@ namespace Reptile
@@ -218,7 +411,7 @@ index 4c64b14f6..1c6528fdf 100644
  				audioSource = GetComponent<AudioSource>();
  				state = PoolableState.Active;
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/MapPin.cs b/Assets/Scripts/Assembly-CSharp/Reptile/MapPin.cs
-index b5344297c..2dad57008 100644
+index b534429..2dad570 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/MapPin.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/MapPin.cs
 @@ -1,4 +1,3 @@
@@ -294,10 +487,25 @@ index b5344297c..2dad57008 100644
  		}
  
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/Mapcontroller.cs b/Assets/Scripts/Assembly-CSharp/Reptile/Mapcontroller.cs
-index f40b9355f..2fd539ac0 100644
+index f40b935..374e4e4 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/Mapcontroller.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/Mapcontroller.cs
-@@ -163,6 +163,22 @@ namespace Reptile
+@@ -98,6 +98,14 @@ namespace Reptile
+ 		[SerializeField]
+ 		private RenderTexture defaultRenderTexture;
+ 
++#if UNITY_ANDROID && !UNITY_EDITOR
++		/// <summary>G7 — next <see cref="Time.unscaledTime"/> the pin pass may run (~4 Hz).</summary>
++		private float androidNextPinUpdateTime;
++
++		/// <summary>G7 — ~4 Hz pin / objective refresh cadence.</summary>
++		private const float AndroidPinUpdateInterval = 0.25f;
++#endif
++
+ 		[SerializeField]
+ 		private Color defaultCameraBackgroundColor = Color.blue;
+ 
+@@ -163,9 +171,28 @@ namespace Reptile
  			obj.layer = 27;
  			obj.transform.localPosition = map.PositionOffset;
  			obj.transform.localEulerAngles = map.EulerOffset;
@@ -319,17 +527,127 @@ index f40b9355f..2fd539ac0 100644
 +#endif
  			m_MapPins = new List<MapPin>();
  			CurrentCameraMode = CameraModes.Widget;
- 			mapUpdateCoroutine = StartCoroutine(MapUpdate());
-@@ -365,6 +381,7 @@ namespace Reptile
- 				if (!m_Camera.enabled)
+-			mapUpdateCoroutine = StartCoroutine(MapUpdate());
++			// G7 — only run the map pass while the map camera actually renders.
++			// Starting it unconditionally made it spin on WaitForEndOfFrame for the
++			// whole stage (the coroutine body just skipped its work each frame).
++			StartMapUpdate();
+ 			mapMaterial = map.MapMaterial;
+ 		}
+ 
+@@ -183,6 +210,21 @@ namespace Reptile
+ 			if (mapUpdateCoroutine != null)
+ 			{
+ 				StopCoroutine(mapUpdateCoroutine);
++				// G7 — clear the handle so EnableMapCamera can start it again; the
++				// old code kept the stale Coroutine object and every later stop /
++				// start pair silently did nothing.
++				mapUpdateCoroutine = null;
++			}
++		}
++
++		/// <summary>
++		/// G7 — starts the per-frame map pass if it is not already running.
++		/// </summary>
++		private void StartMapUpdate()
++		{
++			if (mapUpdateCoroutine == null && m_Camera != null && m_Camera.enabled && m_Player != null)
++			{
++				mapUpdateCoroutine = StartCoroutine(MapUpdate());
+ 			}
+ 		}
+ 
+@@ -206,7 +248,18 @@ namespace Reptile
+ 
+ 		public void SetCameraRenderTexture(RenderTexture renderTexture)
+ 		{
+-			m_Camera.targetTexture.Release();
++			// The target can legitimately be null now (the pause menu detaches
++			// its minimap texture before destroying it), so the release is guarded.
++			// Never release the shared serialized defaultRenderTexture (the
++			// MinimapTexture asset Phone.prefab's MapDisplay RawImage samples
++			// directly): switching between the phone map and the pause map only
++			// retargets the camera and must leave the asset intact.
++			if (m_Camera.targetTexture != null
++				&& m_Camera.targetTexture != defaultRenderTexture
++				&& m_Camera.targetTexture != renderTexture)
++			{
++				m_Camera.targetTexture.Release();
++			}
+ 			m_Camera.targetTexture = renderTexture;
+ 		}
+ 
+@@ -276,11 +329,22 @@ namespace Reptile
+ 		public void EnableMapCamera()
+ 		{
+ 			m_Camera.enabled = true;
++#if UNITY_ANDROID && !UNITY_EDITOR
++			// G7 — a freshly opened map must show up-to-date pins immediately.
++			// Reset the clock BEFORE starting the coroutine so the very first
++			// MapUpdate frame runs the pin pass instead of waiting up to 0.25 s.
++			androidNextPinUpdateTime = 0f;
++#endif
++			// G7 — the map pass only needs to run while the map camera renders.
++			StartMapUpdate();
+ 		}
+ 
+ 		public void DisableMapCamera()
+ 		{
+ 			m_Camera.enabled = false;
++			// G7 — stop the whole per-frame map pass (player marker, camera solve,
++			// pin sweep, objective scan) once nothing is rendering it.
++			StopMapUpdate();
+ 		}
+ 
+ 		public Map GetMap(Stage stage)
+@@ -360,15 +424,19 @@ namespace Reptile
+ 
+ 		private IEnumerator MapUpdate()
+ 		{
++			// G7 — the coroutine is only alive while the map camera renders
++			// (EnableMapCamera / DisableMapCamera own its lifetime), so the camera
++			// guard is a cheap safety net rather than the steady state.
+ 			while (true)
+ 			{
+-				if (!m_Camera.enabled)
++				if (m_Camera.enabled)
  				{
- 					yield return waitForEndOfFrame;
-+					continue;
+-					yield return waitForEndOfFrame;
++					// The player marker / camera solve stay per-frame: they are what
++					// keeps the map smooth while the widget is open.
++					UpdatePlayer(m_Player.transform.position, m_Player.transform.eulerAngles.y);
++					UpdateCamera();
++					UpdatePins();
  				}
- 				UpdatePlayer(m_Player.transform.position, m_Player.transform.eulerAngles.y);
- 				UpdateCamera();
+-				UpdatePlayer(m_Player.transform.position, m_Player.transform.eulerAngles.y);
+-				UpdateCamera();
+-				UpdatePins();
+ 				yield return waitForEndOfFrame;
+ 			}
+ 		}
+@@ -404,6 +472,20 @@ namespace Reptile
+ 
+ 		private void UpdatePins()
+ 		{
++#if UNITY_ANDROID && !UNITY_EDITOR
++			// G7 — the pin sweep is the expensive half of the map pass: every pin
++			// refreshes its state and UpdateObjectivePins() runs a full
++			// storyManager objective scan (every gameplay event, NPC and progress
++			// object). None of that changes at frame rate on a static pause map, so
++			// it runs at ~4 Hz. EnableMapCamera() resets the clock, so opening the
++			// map always refreshes immediately.
++			float androidNow = Time.unscaledTime;
++			if (androidNow < androidNextPinUpdateTime)
++			{
++				return;
++			}
++			androidNextPinUpdateTime = androidNow + AndroidPinUpdateInterval;
++#endif
+ 			foreach (MapPin mapPin in m_MapPins)
+ 			{
+ 				mapPin.PinUpdate();
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/PlayerPhoneCameras.cs b/Assets/Scripts/Assembly-CSharp/Reptile/PlayerPhoneCameras.cs
-index 0296fd4a4..e8dd3225c 100644
+index 0296fd4..e8dd322 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/PlayerPhoneCameras.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/PlayerPhoneCameras.cs
 @@ -21,6 +21,18 @@ namespace Reptile
@@ -464,7 +782,7 @@ index 0296fd4a4..e8dd3225c 100644
  	}
  }
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/SkyboxRotate.cs b/Assets/Scripts/Assembly-CSharp/Reptile/SkyboxRotate.cs
-index e29aa7543..5f6893682 100644
+index e29aa75..5f68936 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/SkyboxRotate.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/SkyboxRotate.cs
 @@ -4,6 +4,10 @@ namespace Reptile
@@ -488,7 +806,7 @@ index e29aa7543..5f6893682 100644
  	}
  }
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/SunFlareGPU.cs b/Assets/Scripts/Assembly-CSharp/Reptile/SunFlareGPU.cs
-index 55cb0f405..77ec9dcdb 100644
+index 55cb0f4..77ec9dc 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/SunFlareGPU.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/SunFlareGPU.cs
 @@ -23,12 +23,57 @@ namespace Reptile
@@ -717,7 +1035,7 @@ index 55cb0f405..77ec9dcdb 100644
  	}
  }
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/SunGlare.cs b/Assets/Scripts/Assembly-CSharp/Reptile/SunGlare.cs
-index 13a25be18..1042a4c75 100644
+index 13a25be..1042a4c 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/SunGlare.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/SunGlare.cs
 @@ -30,6 +30,18 @@ namespace Reptile

@@ -8,27 +8,70 @@ project's own, not the game's.
 
 ## [Unreleased]
 
-### Added
-
-- **Track B patchset** — 11 unified patches covering **89 modified game files**
-  (78 `Assembly-CSharp` files incl. 9 Patch 3 GOG Galaxy
-  `#if !UNITY_ANDROID` guards, 9 `ProjectSettings/*` files,
-  `Packages/manifest.json`, and `Assets/MonoBehaviour/coreAssetBundleCollection.asset`),
-  generated and verified against GOG **`1.0.20385`** (zero-fuzz
-  `git apply --check` on an independent fresh export, clean Unity
-  `2021.3.27f1` Android compile). Adds **`scripts/build-from-gog.sh`** (headless
-  AssetRipper → overlay → patches → Unity build → `apksigner`). See
-  [`patches/README.md`](patches/README.md).
-
 ### Planned
 
-- **`D4-01` release keystore signing** — release lane implemented
-  (`BuildReleaseApk` + `scripts/generate-release-keystore.sh`); the
-  maintainer's permanent `.jks` and the signed APK replacing the
-  debug-staging artifact are still pending.
+- **Release signing & publication of v1.1.0** — sign the staged thin player
+  with the maintainer's permanent release key (`./scripts/build-release-apk.sh`)
+  and publish it with refreshed `SHA256SUMS.txt`.
 - **`D4-02` clean-install end-to-end verification gate** — full uninstall →
   install → first-run setup → SAF import → all 8 stages → controller + haptics →
   save/relaunch.
+
+---
+
+## [1.1.0] — 2026-12-16
+
+Second release: Shadow & Illumination V2, Wave 1/2 Android performance work,
+on-screen touch controls with direct-touch graffiti spraying, a split Frame Rate
+setting, and a zero-reimport in-place upgrade from v1.0.0.
+
+### Added
+
+- **On-screen touch controls** — a customizable overlay (`TOUCH OVERLAY: AUTO /
+  ALWAYS ON / OFF`, `WITH CONTROLLER: DISABLE TOUCH / ALLOW TOUCH`, opacity,
+  size, look sensitivity) accessible under **Options → Game → Touch Controls**
+  alongside Save Backup/Restore, with debounced gamepad navigation.
+- **Direct touchscreen Graffiti line-dragging** — drag directly across spray
+  nodes like PC mouse movement; works even when the touch overlay is off or a
+  controller is connected.
+- **Split Frame Rate setting** — **Frame Rate** (`60 FPS` / display max)
+  separated out of **Resolution** into its own row in **Options → Video**.
+- **Shadow & Illumination V2** — a ground-up screen-space shadow collector
+  (`Hidden/BRC-ScreenSpaceShadows`), dynamic character illumination
+  (`Reptile/Ambient Character`) and a vertex-normal backface terminator across
+  the 6 `Reptile/Ambient Environment*` shaders (eliminating the truck
+  dot-lattice and booth flicker).
+- **Wave 1 & Wave 2 Android performance optimizations** — CPU hot-path and
+  allocation cleanup across gameplay, enemies, traffic, phone UI and rendering;
+  ADPF thermal hints.
+- **Angular cel-shaded spray-can app icon.**
+
+### Changed
+
+- **Shadow performance** — contact-shadow already-shadowed early-out and 4-step
+  march, 0-tap quad-derivative depth normals with silhouette fallback,
+  cascade-adaptive 9/5-tap quincunx PCF, backface shadow-fetch skip, and Ultra
+  tiny-prop/crowd shadow pruning while preserving Ultra `4096 / 4-cascade /
+  50 m / 8× MSAA` quality.
+- **Lean shader variant stripping** — `common_game_shaders` shrunk from
+  `1.27 MB → 1.09 MB`.
+- **Track B `1.0.20385` patchset refreshed** — 11 patches covering **107
+  modified game files** (96 `Assembly-CSharp` + 9 `ProjectSettings` +
+  `Packages/manifest.json` + `coreAssetBundleCollection.asset`), verified
+  zero-fuzz via `build-from-gog.sh --compile-only`. Refreshed
+  `brc-android-donor-pack.zip` (`5,529,863 B`, `5.27 MiB`,
+  `abi 855d139bfe5014e3`) embedded in the source and standalone converter zips.
+- **`AndroidBundleVersionCode` bumped `1 → 2`** for clean in-place upgrades.
+- **Backward-compatible shader ABI** — `ExpectedShaderAbiVersion` is
+  `855d139bfe5014e3` with v1.0.0 `56aec816bd002be3` allowlisted: existing v1.0.0
+  players upgrade in-place with **zero asset re-conversion or re-import**
+  (`common_game_shaders` updates automatically from inside the APK).
+
+### Fixed
+
+- Pinned skyline/backdrop `StageChunk`s and widened Ultra/High landmark
+  activation margins to eliminate background building pop-in.
+- Haptics and storage stability fixes.
 
 ---
 
@@ -156,4 +199,5 @@ First staging release of the thinned, BYO-GOG Android ARM64 port.
 
 | This project | Converter | GOG sources | Unity | APK |
 |---|---|---|---|---|
+| `1.1.0` | `1.2.0` | `1.0.19975`, `1.0.20385` | `2021.3.27f1` | thin, `arm64-v8a`, `versionCode 2` |
 | `1.0.0` | `1.2.0` | `1.0.19975`, `1.0.20385` | `2021.3.27f1` | thin, `arm64-v8a` |

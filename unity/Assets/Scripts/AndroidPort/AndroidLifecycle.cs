@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using ch.sycoforge.Decal;
 using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.Rendering;
@@ -12,7 +13,15 @@ namespace Reptile.AndroidPort
 	/// Applies Android app-level settings and owns the boot-time content gate.
 	/// Attach once (created by <see cref="Bootstrap"/> on Android); survives scene
 	/// loads so pause/focus handling stays alive for the whole session.
+	///
+	/// Runs its <see cref="LateUpdate"/> edge pump last (order 1000): gameplay
+	/// (<c>Player</c> via <c>Core.OnUpdate/OnFixedUpdate</c>,
+	/// <c>UIManager.Update</c>) and every <c>LateUpdate</c> consumer
+	/// (<c>Core.OnLateUpdate</c> fans out to <c>Player.LateUpdatePlayer</c>,
+	/// cameras, audio) all poll first, so a touch edge injected any time during
+	/// <c>Update</c> is never cleared before it is read.
 	/// </summary>
+	[DefaultExecutionOrder(1000)]
 	public class AndroidLifecycle : MonoBehaviour
 	{
 		/// <summary>
@@ -97,21 +106,31 @@ namespace Reptile.AndroidPort
 			ApplyAndroidAppSettings();
 			AttachVirtualInput();
 #if UNITY_ANDROID && !UNITY_EDITOR
+			// Shadow & Dynamic Illumination V2 runtime controller: Vulkan-safe
+			// fallback shadowmap, AfterShadowMap capture command buffer, global
+			// V2 uniforms and the 15 Hz player sun/occlusion probe. Installed
+			// before the stage shadow-rig wrapper below forwards into it.
+			AndroidShadowIlluminationV2.Install();
 			// In-game options-menu save backup/restore (SAF zip picker). Creates
 			// a persistent installer that injects two native-styled rows into the
 			// Game tab once UIManager has instantiated the options menu.
 			AndroidSaveBackupUi.Install();
+			// Step 2 procedural multi-touch overlay + Touch Controls options
+			// row/modal. Both are persistent DontDestroyOnLoad installers,
+			// APK-only, zero AssetBundle edits.
+			AndroidTouchOverlay.Install();
+			AndroidTouchOptionsUi.Install();
 			// LOD crossfade ramp: Unity's global default is 0.5 s. A slightly
 			// longer 0.75 s animated dither window reads as a smoother dissolve
 			// on a handheld panel without becoming visibly slow, and it is what
 			// the CrossFade-upgraded props below animate with.
 			LODGroup.crossFadeAnimationDuration = LodCrossFadeAnimationDuration;
-			// Grazing-angle shadow fix: re-assert a mobile-safe shadowNormalBias
-			// on directional lights as each streamed scene arrives. The depot
-			// scenes ship per-light values authored for desktop tiers (several
-			// stage rigs carry normalBias 0), which peter-pans and acnes at the
-			// 25 m handheld shadow distance. Player-only: the Editor keeps the
-			// authored values so desktop look stays untouched.
+			// Stage shadow-rig configuration as each streamed scene arrives.
+			// Shadow & Dynamic Illumination V2 owns the directional-light setup
+			// now (Hard -> Soft, lean caster biases / normal biases and the
+			// AfterShadowMap capture command buffer); ApplyStageDirectionalLightBias
+			// below is a thin wrapper forwarding to it so the two never fight.
+			// Player-only: the Editor keeps the authored values.
 			SceneManager.sceneLoaded += OnSceneLoaded;
 			// Processed-LOD bookkeeping is per-stage: clearing it when a stage
 			// unloads keeps the set bounded without ever throwing away the IDs of
@@ -304,29 +323,6 @@ namespace Reptile.AndroidPort
 		/// </summary>
 		private const float VehicleMaxSize = 10.0f;
 
-		/// <summary>
-		/// Authored directional-light <see cref="Light.shadowBias"/> ceiling.
-		/// All eight stages ship 0.1; anything above this is normalised to
-		/// <see cref="StageShadowBias"/>.
-		/// </summary>
-		private const float MaxAuthoredShadowBias = 0.05f;
-
-		/// <summary>Normalised directional-light shadow depth bias.</summary>
-		private const float StageShadowBias = 0.04f;
-
-		/// <summary>Unified directional-light <see cref="Light.shadowNormalBias"/>.</summary>
-		private const float StageShadowNormalBias = 0.18f;
-
-		/// <summary>
-		/// Normal-bias window that is left untouched: below this the receiver can
-		/// slide out of the depth comparison (acne), above
-		/// <see cref="MaxAuthoredShadowNormalBias"/> shadows visibly detach.
-		/// </summary>
-		private const float MinAuthoredShadowNormalBias = 0.01f;
-
-		/// <summary>Upper edge of the untouched normal-bias window.</summary>
-		private const float MaxAuthoredShadowNormalBias = 0.20f;
-
 		/// <summary>Clamp floor for a computed screen-relative transition height.</summary>
 		private const float MinScreenRelativeHeight = 0.002f;
 
@@ -365,13 +361,19 @@ namespace Reptile.AndroidPort
 		/// <summary>Runtime-spawned roots swept by <see cref="OnStageInitialized"/>.</summary>
 		private static readonly List<GameObject> RuntimeRootBuffer = new List<GameObject>(8);
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+		/// <summary>
+		/// G3: reused EasyDecal buffer for <see cref="OptimizeStageEasyDecals"/>
+		/// (one entry per stage decal; cleared before returning).
+		/// </summary>
+		private static readonly List<EasyDecal> StageDecalBuffer = new List<EasyDecal>(256);
+#endif
+
 		private static readonly List<Renderer> RendererBuffer = new List<Renderer>(1024);
 
 		private static readonly List<Renderer> ShadowHierarchyRendererBuffer = new List<Renderer>(64);
 
 		private static readonly List<LODGroup> LodGroupBuffer = new List<LODGroup>(256);
-
-		private static readonly List<Light> LightBuffer = new List<Light>(16);
 
 		private static readonly List<Camera> CameraBuffer = new List<Camera>(8);
 
@@ -555,6 +557,15 @@ namespace Reptile.AndroidPort
 			}
 			RuntimeRootBuffer.Clear();
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+			// G3: EasyDecal geometry. An UNBAKED decal re-projects itself from
+			// the receiver geometry in Update(), every frame, forever — on Osaka
+			// and Prelude that is a box projection per wall decal per frame for
+			// decals that never move. Bake the static ones once and gate the
+			// animated ones so they only re-project while their transform moves.
+			OptimizeStageEasyDecals(scene);
+#endif
+
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
 			// Track 2 / T2.1: exact device truth about every enabled camera in
 			// this stage (see LogActiveStageCameras). Diagnostic only — nothing
@@ -567,6 +578,121 @@ namespace Reptile.AndroidPort
 			// Track 3 supplied) PSO warm-up can run.
 			TryWarmUpGameplayShaderVariants();
 		}
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+		/// <summary>
+		/// G3 — EasyDecal runtime cost guard.
+		/// <para>
+		/// <c>EasyDecal.Update()</c> re-runs <c>projector.Project()</c> on EVERY
+		/// frame while <c>Baked</c> is false, and a box projection walks the
+		/// receiver's readable mesh vertices. Baked decals skip that entirely
+		/// (their <c>projector.Update()</c> is a no-op), so static stage decals
+		/// (no <see cref="Animator"/> and no <see cref="SkinnedMeshRenderer"/>
+		/// in their parents) are baked once via <c>LateBake(1)</c>: one more
+		/// projection on the next frame, then zero projection cost for the rest
+		/// of the session — the same pixels the per-frame projection produced,
+		/// because nothing they project onto moves.
+		/// </para>
+		/// <para>
+		/// Dynamic decals (animated hierarchy, skinned receiver, physics prop
+		/// or <c>SkinnedBox</c>) are left completely untouched: toggling
+		/// <c>EasyDecal.enabled</c> re-runs <c>Initialize()</c> and allocates
+		/// fresh projectors / DynamicMeshes on every wake, which is far more
+		/// fragile and expensive than the projection it tried to save.
+		/// </para>
+		/// Runs once per stage, after the stage world exists, on a reused buffer
+		/// that is cleared and drained per scene root, so a root is never
+		/// processed twice or skipped regardless of whether
+		/// <c>GetComponentsInChildren</c> appends or replaces.
+		/// </summary>
+		private static void OptimizeStageEasyDecals(Scene scene)
+		{
+			if (!scene.IsValid())
+			{
+				return;
+			}
+			StageDecalBuffer.Clear();
+			scene.GetRootGameObjects(RootBuffer);
+			int total = 0;
+			int bakeQueued = 0;
+			int dynamicLeft = 0;
+			int alreadyBaked = 0;
+			int inactive = 0;
+			for (int r = 0; r < RootBuffer.Count; r++)
+			{
+				GameObject root = RootBuffer[r];
+				if (root == null)
+				{
+					continue;
+				}
+				// Drained per root: GetComponentsInChildren appends on some
+				// Unity versions and replaces on others, so the buffer is
+				// cleared explicitly before each root and accumulated into the
+				// counters below — a root is never processed twice or skipped.
+				StageDecalBuffer.Clear();
+				root.GetComponentsInChildren(true, StageDecalBuffer);
+				for (int i = 0; i < StageDecalBuffer.Count; i++)
+				{
+					EasyDecal decal = StageDecalBuffer[i];
+					if (decal == null || !decal.isActiveAndEnabled)
+					{
+						inactive++;
+						continue;
+					}
+					if (decal.Baked)
+					{
+						// Baked decals already skip projection; nothing to do.
+						alreadyBaked++;
+						continue;
+					}
+					if (IsDynamicDecalAttachment(decal))
+					{
+						// Animated / moving attachment: never bake (the silhouette it
+						// projects onto changes with the pose) and never toggle
+						// EasyDecal.enabled (that re-runs Initialize() and allocates
+						// fresh projectors / DynamicMeshes). Leave it untouched.
+						dynamicLeft++;
+						continue;
+					}
+					// Static stage decal: bake after one more projection frame.
+					decal.LateBake(1);
+					bakeQueued++;
+				}
+				total += StageDecalBuffer.Count;
+			}
+			RootBuffer.Clear();
+			StageDecalBuffer.Clear();
+
+			if (total > 0)
+			{
+				Debug.Log("[Android] easydecal-opt: " + total + " decal(s) in '" + scene.name + "' (bake queued "
+					+ bakeQueued + ", dynamic untouched " + dynamicLeft + ", already baked " + alreadyBaked + ", inactive " + inactive + ").");
+			}
+		}
+
+		/// <summary>
+		/// G3: true when a decal's receiver/anchor can move, i.e. baking it would
+		/// freeze a projection that still has to follow geometry. Covers the
+		/// animated character/bone case (Animator), skinned receivers
+		/// (SkinnedMeshRenderer parent, the SkinnedBox technique or a
+		/// <see cref="SkinnedMeshLink"/> target) and physics-driven props
+		/// (Rigidbody parent).
+		/// </summary>
+		private static bool IsDynamicDecalAttachment(EasyDecal decal)
+		{
+			if (decal.GetComponentInParent<Animator>(true) != null
+				|| decal.GetComponentInParent<SkinnedMeshRenderer>(true) != null
+				|| decal.GetComponentInParent<Rigidbody>(true) != null)
+			{
+				return true;
+			}
+			if (decal.Technique == ProjectionTechnique.SkinnedBox)
+			{
+				return true;
+			}
+			return decal.GetComponentInChildren<SkinnedMeshLink>(true) != null;
+		}
+#endif
 
 		/// <summary>
 		/// Adds a runtime-spawned root to <see cref="RuntimeRootBuffer"/> unless it
@@ -828,83 +954,17 @@ namespace Reptile.AndroidPort
 		}
 
 		/// <summary>
-		/// Handheld shadow rig normalisation for every shadow-casting
-		/// directional light in the scene:
-		/// <list type="bullet">
-		/// <item><see cref="LightShadows.Hard"/> is upgraded to
-		/// <see cref="LightShadows.Soft"/> so Unity's 9-tap PCF screen-space
-		/// shadow collector runs. <c>downhill</c>, <c>pyramid</c> and
-		/// <c>Prelude</c> ship Hard while <c>square</c>, <c>hideout</c>,
-		/// <c>osaka</c>, <c>mall</c> and <c>tower</c> ship Soft, so this makes
-		/// the whole game consistent.</item>
-		/// <item>An over-large <see cref="Light.shadowBias"/> is normalised to
-		/// 0.04. All eight stages author 0.1, which on a 32-bit cascaded
-		/// shadowmap shifts receivers far enough to visibly detach a
-		/// character's shadow from its feet.</item>
-		/// <item><see cref="Light.shadowNormalBias"/> is unified to 0.18 for
-		/// every sun. The authored values are inconsistent (six stages 0,
-		/// Hideout 0.25) and a zero normal bias slides the receiver out of the
-		/// depth comparison at grazing angles, which shows up as sawtooth
-		/// self-shadow triangles on thin geometry (bridge rails, car grilles).
-		/// With <c>prefer32BitShadowMaps = true</c> plus the Soft 9-tap PCF,
-		/// 0.18 is enough normal offset while staying low enough to avoid
-		/// peter-panning on the cel-shaded characters. Idempotent: 0.18 and
-		/// 0.04 both sit inside their "leave alone" windows, so the second
-		/// sweep for the same scene changes nothing.</item>
-		/// </list>
-		/// Player-only: the Editor keeps the authored values so the desktop look
-		/// stays untouched.
+		/// Thin compatibility wrapper: Shadow &amp; Dynamic Illumination V2 owns
+		/// all directional-light shadow rig configuration now (Hard -&gt; Soft,
+		/// caster bias / normal bias, AfterShadowMap command buffer). Forwarding
+		/// here guarantees AndroidLifecycle and
+		/// <see cref="AndroidShadowIlluminationV2"/> never fight over
+		/// <see cref="Light.shadowBias"/> / <see cref="Light.shadowNormalBias"/>.
 		/// </summary>
-		/// <param name="scene">Streamed stage scene to normalise.</param>
+		/// <param name="scene">Streamed stage scene to configure.</param>
 		private void ApplyStageDirectionalLightBias(Scene scene)
 		{
-			if (!scene.IsValid() || !scene.isLoaded)
-			{
-				return;
-			}
-			scene.GetRootGameObjects(RootBuffer);
-			for (int r = 0; r < RootBuffer.Count; r++)
-			{
-				GameObject root = RootBuffer[r];
-				if (root == null)
-				{
-					continue;
-				}
-				root.GetComponentsInChildren<Light>(true, LightBuffer);
-				for (int i = 0; i < LightBuffer.Count; i++)
-				{
-					Light light = LightBuffer[i];
-					if (light == null || light.type != LightType.Directional || light.shadows == LightShadows.None)
-					{
-						continue;
-					}
-					LightShadows previousShadows = light.shadows;
-					float previousBias = light.shadowBias;
-					float previousNormalBias = light.shadowNormalBias;
-					bool changed = false;
-					if (light.shadows == LightShadows.Hard)
-					{
-						light.shadows = LightShadows.Soft;
-						changed = true;
-					}
-					if (light.shadowBias > MaxAuthoredShadowBias)
-					{
-						light.shadowBias = StageShadowBias;
-						changed = true;
-					}
-					if (light.shadowNormalBias < MinAuthoredShadowNormalBias || light.shadowNormalBias > MaxAuthoredShadowNormalBias)
-					{
-						light.shadowNormalBias = StageShadowNormalBias;
-						changed = true;
-					}
-					if (changed)
-					{
-						Debug.Log($"[Android] light: {light.name} ({scene.name}) shadows {previousShadows} -> {light.shadows}, shadowBias {previousBias:0.###} -> {light.shadowBias:0.###}, shadowNormalBias {previousNormalBias:0.###} -> {light.shadowNormalBias:0.###}");
-					}
-				}
-				LightBuffer.Clear();
-			}
-			RootBuffer.Clear();
+			AndroidShadowIlluminationV2.ConfigureSceneLight(scene);
 		}
 
 		/// <summary>
@@ -924,12 +984,15 @@ namespace Reptile.AndroidPort
 		/// <see cref="SpatialFadeTransitionWidth"/>; multi-LOD chains are never
 		/// distance-budgeted.</item>
 		/// <item>Single-LOD groups have their last screen-relative transition
-		/// height re-budgeted from <see cref="LODGroup.size"/>: collectibles /
-		/// pickups keep a 45-55 m window, small props a 55-95 m window, vehicles
-		/// / large props cap at 125 m, and huge architectural landmarks keep
-		/// their authored silhouette untouched. Groups already inside their
-		/// window keep the authored value, so nothing that was already crisp
-		/// gets moved.</item>
+		/// height re-budgeted from <see cref="LODGroup.size"/>: on High/Medium/
+		/// Low/Custom collectibles / pickups keep a 45-55 m window, small props
+		/// a 55-95 m window, vehicles / large props cap at 125 m, and huge
+		/// architectural landmarks keep their authored silhouette untouched.
+		/// On <b>Ultra</b> (quality level 0, PC parity) distances are NEVER
+		/// tightened closer than authored — only overly-near pop-ins
+		/// (&lt; 45 m collectible / &lt; 55 m prop) are lifted. Groups already
+		/// inside their window keep the authored value, so nothing that was
+		/// already crisp gets moved.</item>
 		/// <item>A single-LOD cross-fade group gets a synthetic EMPTY trailing
 		/// LOD at half its cull height. Without it Unity's cross-fade only runs
 		/// fade-OUT (<c>Culled -&gt; LOD0</c> snaps in), which is exactly the
@@ -980,6 +1043,10 @@ namespace Reptile.AndroidPort
 				return false;
 			}
 
+			// Ultra (quality level 0) = PC parity: the distance budget below may
+			// still LIFT an overly-close pop-in, but never pulls an authored draw
+			// distance closer than PC shipped it.
+			bool isUltraQuality = QualitySettings.GetQualityLevel() == 0;
 			bool multiLod = lods.Length > 1;
 			int last = lods.Length - 1;
 			bool lodsDirty = false;
@@ -1056,6 +1123,9 @@ namespace Reptile.AndroidPort
 			//    228-394 m and AC units to ~83 m — draw calls that a 1920x1080
 			//    handheld cannot resolve anyway. Budget per class instead, in
 			//    metres, and skip anything degenerate or multi-LOD.
+			//    On Ultra (PC parity) the tightening branches are disabled so
+			//    authored PC draw distances are never pulled closer; only
+			//    overly-close pop-ins are lifted to the minimum window.
 			//    The Pickup / Collectable GetComponent probes only run for
 			//    single-LOD groups: multi-LOD chains never take the budget branch,
 			//    so paying two component lookups per multi-LOD prop in a stage was
@@ -1073,8 +1143,9 @@ namespace Reptile.AndroidPort
 				if (isCollectible)
 				{
 					// Authored scene boost charges land at 44.6-47.7 m and stay
-					// there; over-distant spawns are pulled in, near ones lifted.
-					if (currentDist > CollectibleMaxDistance)
+					// there; over-distant spawns are pulled in on non-Ultra
+					// tiers, near ones lifted on every tier.
+					if (!isUltraQuality && currentDist > CollectibleMaxDistance)
 					{
 						targetDist = CollectibleMaxDistance;
 					}
@@ -1086,7 +1157,7 @@ namespace Reptile.AndroidPort
 				else if (lodGroup.size < SmallPropMaxSize)
 				{
 					// Street furniture: AC units, benches, dumpsters, carts.
-					if (currentDist > SmallPropMaxDistance)
+					if (!isUltraQuality && currentDist > SmallPropMaxDistance)
 					{
 						targetDist = SmallPropMaxDistance;
 					}
@@ -1097,10 +1168,10 @@ namespace Reptile.AndroidPort
 				}
 				else if (lodGroup.size < VehicleMaxSize)
 				{
-					// Cars / trucks: authored 114-197 m, capped so the smooth
-					// fade-in happens once and the group stops drawing far
-					// beyond it.
-					if (currentDist > VehicleMaxDistance)
+					// Cars / trucks: authored 114-197 m, capped on non-Ultra
+					// tiers so the smooth fade-in happens once and the group
+					// stops drawing far beyond it. Ultra keeps authored.
+					if (!isUltraQuality && currentDist > VehicleMaxDistance)
 					{
 						targetDist = VehicleMaxDistance;
 					}
@@ -1793,11 +1864,23 @@ namespace Reptile.AndroidPort
 		/// type lands in a reusable static buffer instead of a fresh array.
 		/// Idempotent: only renderers that are still casting / still animation-bound
 		/// are touched, so a second sweep reports zeros and changes nothing.
+		/// Track A / A4 (2026-12-16): the sub-pixel tiny-prop and floating
+		/// Pickup / Collectable caster prunes run on EVERY tier including Ultra
+		/// (same visual quality: those casters are sub-pixel at shadowmap
+		/// resolution or read as stray dark blobs, not grounded shadows).
+		/// Ultra's full PC-parity LOD draw distances, DynamicBone simulation
+		/// distance and per-layer cull distances live in other sweeps and are
+		/// untouched.
 		/// </summary>
 		/// <param name="roots">Roots to sweep (scene roots or runtime-spawned roots).</param>
 		/// <param name="label">Scene/label used in the summary log lines.</param>
 		private void ApplyRendererOptimizationsToRoots(List<GameObject> roots, string label)
 		{
+			// Track A / A4 (2026-12-16): every prune below runs on ALL tiers
+			// including Ultra — sub-pixel tiny props and floating Pickup /
+			// Collectable markers are dropped regardless of quality level (no
+			// visible difference; Ultra keeps full LOD draw-distance / DynamicBone
+			// / per-layer cull parity, which live in separate sweeps).
 			int changed = 0;
 			int pruned = 0;
 			int tinyNonLodProps = 0;
@@ -1849,7 +1932,8 @@ namespace Reptile.AndroidPort
 						// R4: the same < TinyPropShadowMaxSize rule the LODGroup
 						// branch applies, for the tiny props that ship NO LODGroup
 						// (Brink Terminal keeps 79 of them casting: 61 PROC_PLANE,
-						// 8 SGSticker, door handles, debris).
+						// 8 SGSticker, door handles, debris). A4 (2026-12-16):
+						// runs on Ultra too (sub-pixel at shadowmap resolution).
 						renderer.shadowCastingMode = ShadowCastingMode.Off;
 						pruned++;
 						tinyNonLodProps++;
@@ -1861,6 +1945,8 @@ namespace Reptile.AndroidPort
 				// from the Pickup / Collectable components (a few hundred) instead
 				// of asking every renderer in the stage for an ancestor, which keeps
 				// this a two-pass O(n) sweep instead of O(n * depth).
+				// A4 (2026-12-16): runs on EVERY tier including Ultra — these are
+				// floating pickup graphics, never a grounded shadow.
 				root.GetComponentsInChildren<Pickup>(true, PickupBuffer);
 				for (int i = 0; i < PickupBuffer.Count; i++)
 				{
@@ -1897,6 +1983,8 @@ namespace Reptile.AndroidPort
 					smrFixed++;
 				}
 				SmrBuffer.Clear();
+				// A4 (2026-12-16): sub-TinyPropShadowMaxSize LOD groups stop casting
+				// on EVERY tier including Ultra (sub-pixel at shadowmap resolution).
 				root.GetComponentsInChildren<LODGroup>(true, LodGroupBuffer);
 				for (int i = 0; i < LodGroupBuffer.Count; i++)
 				{
@@ -2147,10 +2235,11 @@ namespace Reptile.AndroidPort
 		/// Ambient animation cost pass (Pass 2 / A5 + B1):
 		/// <list type="bullet">
 		/// <item>Every <see cref="DynamicBone"/> chain still simulated out to more
-		/// than <see cref="DynamicBoneMaxDistance"/> is pulled in to 14 m. The
-		/// chain only stops simulating past that radius (<c>m_DistantDisabled</c>),
-		/// so the player and every nearby character keep 100% hair/cloth
-		/// motion.</item>
+		/// than <see cref="DynamicBoneMaxDistance"/> is pulled in to 14 m on
+		/// High/Medium/Low/Custom (skipped on Ultra, which keeps the authored
+		/// 20 m simulation distance). The chain only stops simulating past that
+		/// radius (<c>m_DistantDisabled</c>), so the player and every nearby
+		/// character keep 100% hair/cloth motion.</item>
 		/// <item>Clearly idle ambient rigs are switched off
 		/// <see cref="AnimatorCullingMode.AlwaysAnimate"/>. Crowd pedestrians /
 		/// birds owned by a <see cref="StreetLifeCluster"/> go all the way to
@@ -2186,6 +2275,10 @@ namespace Reptile.AndroidPort
 		/// <param name="label">Scene/label used in the summary log line.</param>
 		private void ApplyAnimationOptimizationsToRoots(List<GameObject> roots, string label)
 		{
+			// Ultra (quality level 0) = PC parity: keep the authored 20 m
+			// DynamicBone simulation distance instead of pulling chains in to
+			// 14 m. The mobile cap stays on High/Medium/Low/Custom.
+			bool isUltraQuality = QualitySettings.GetQualityLevel() == 0;
 			int dbCount = 0;
 			int animCount = 0;
 			int pickupAnimCount = 0;
@@ -2196,18 +2289,21 @@ namespace Reptile.AndroidPort
 				{
 					continue;
 				}
-				root.GetComponentsInChildren<DynamicBone>(true, DynamicBoneBuffer);
-				for (int i = 0; i < DynamicBoneBuffer.Count; i++)
+				if (!isUltraQuality)
 				{
-					DynamicBone dynamicBone = DynamicBoneBuffer[i];
-					if (dynamicBone == null || dynamicBone.m_DistanceToObject <= DynamicBoneMaxDistance)
+					root.GetComponentsInChildren<DynamicBone>(true, DynamicBoneBuffer);
+					for (int i = 0; i < DynamicBoneBuffer.Count; i++)
 					{
-						continue;
+						DynamicBone dynamicBone = DynamicBoneBuffer[i];
+						if (dynamicBone == null || dynamicBone.m_DistanceToObject <= DynamicBoneMaxDistance)
+						{
+							continue;
+						}
+						dynamicBone.m_DistanceToObject = DynamicBoneMaxDistance;
+						dbCount++;
 					}
-					dynamicBone.m_DistanceToObject = DynamicBoneMaxDistance;
-					dbCount++;
+					DynamicBoneBuffer.Clear();
 				}
-				DynamicBoneBuffer.Clear();
 				root.GetComponentsInChildren<Animator>(true, AnimatorBuffer);
 				for (int i = 0; i < AnimatorBuffer.Count; i++)
 				{
@@ -2338,9 +2434,11 @@ namespace Reptile.AndroidPort
 #endif
 
 		// Edge pump for the touch-overlay seam: PressButton/ReleaseButton are
-		// one-frame pulses consumed via LateFrame, so it must run every frame
-		// AFTER gameplay polling (Update) — previously it only ran on pause,
-		// which left down/up edges stuck true forever.
+		// one-frame pulses consumed via LateFrame. This LateUpdate runs last
+		// ([DefaultExecutionOrder(1000)] on this component, after Core.LateUpdate's
+		// OnLateUpdate fan-out), so every Update/FixedUpdate consumer has polled
+		// first; LateFrame additionally preserves an edge injected after its
+		// frame's consumers ran (seen-flag + frame stamp) instead of dropping it.
 		private void LateUpdate()
 		{
 			VirtualAndroidInput.Shared.LateFrame();
@@ -2394,4 +2492,5 @@ namespace Reptile.AndroidPort
 			}
 		}
 	}
+
 }

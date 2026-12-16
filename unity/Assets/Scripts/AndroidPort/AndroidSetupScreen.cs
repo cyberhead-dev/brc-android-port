@@ -65,6 +65,13 @@ namespace Reptile.AndroidPort
 		private static readonly string[] HatYAxisNames = { "Joy1Axis6", "Joy2Axis6", "Joy3Axis6", "Joy4Axis6" };
 		private static readonly string[] LeftStickYAxisNames = { "Joy1Axis2", "Joy2Axis2", "Joy3Axis2", "Joy4Axis2" };
 
+		/// <summary>
+		/// True while the first-run setup card is on screen. Read by the touch
+		/// overlay so it never draws over or intercepts taps meant for setup
+		/// (the setup screen owns its own IMGUI touch/button handling).
+		/// </summary>
+		public static bool IsShowing { get; private set; }
+
 		private AndroidContent.ExternalAssetsStatus status;
 		private SafImportSnapshot importSnapshot;
 		private bool importActive;
@@ -135,6 +142,7 @@ namespace Reptile.AndroidPort
 
 		private void Initialize(AndroidContent.ExternalAssetsStatus initialStatus)
 		{
+			IsShowing = true;
 			status = initialStatus;
 			importSnapshot = new SafImportSnapshot();
 			importSnapshot.CurrentFile = string.Empty;
@@ -263,7 +271,16 @@ namespace Reptile.AndroidPort
 				return;
 			}
 			finished = true;
+			IsShowing = false;
 			Debug.Log("[Android] Setup complete: continuing with game boot.");
+		}
+
+		private void OnDestroy()
+		{
+			if (IsShowing)
+			{
+				IsShowing = false;
+			}
 		}
 
 		private bool ShowContinueAnyway

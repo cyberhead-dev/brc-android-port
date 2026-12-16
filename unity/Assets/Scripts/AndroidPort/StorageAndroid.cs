@@ -71,6 +71,12 @@ namespace Reptile.AndroidPort
 			FileStream fileStream = null;
 			try
 			{
+				// A stale .tmp left behind by a foreign owner (adb push / MTP as
+				// shell:0644) is group-readable but not writable by the app UID;
+				// File.Create would open it O_WRONLY|O_CREAT|O_TRUNC and throw
+				// UnauthorizedAccessException even though the SaveData directory is
+				// group-writable. Remove it first so a fresh app-owned file is created.
+				TryDeleteFile(tempPath);
 				fileStream = File.Create(tempPath);
 				// STREAM OWNERSHIP: the Reptile serializers close the stream they are
 				// given before WriteToStream returns — RawDataSerializer wraps it in
@@ -138,8 +144,9 @@ namespace Reptile.AndroidPort
 			{
 				SetTransactionExceptionStatus(saveTransaction, exception);
 			}
-			catch (UnauthorizedAccessException)
+			catch (UnauthorizedAccessException unauthorizedException)
 			{
+				Debug.LogWarning("[Android][Storage] UnauthorizedAccessException saving '" + destinationPath + "': " + unauthorizedException.Message);
 				saveTransaction.ChangeStatus(ATransaction.TransactionStatus.NO_ACCESS);
 			}
 			catch (IOException exception)
@@ -217,7 +224,7 @@ namespace Reptile.AndroidPort
 			FileStream fileStream = null;
 			try
 			{
-				fileStream = File.Open(path, FileMode.Open);
+				fileStream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 				ReadFromStream(fileStream, loadTransaction);
 				return ATransaction.TransactionStatus.SUCCESS;
 			}
@@ -229,8 +236,9 @@ namespace Reptile.AndroidPort
 			{
 				return ATransaction.TransactionStatus.CORRUPTED_DATA;
 			}
-			catch (UnauthorizedAccessException)
+			catch (UnauthorizedAccessException unauthorizedException)
 			{
+				Debug.LogWarning("[Android][Storage] UnauthorizedAccessException reading '" + path + "': " + unauthorizedException.Message);
 				return ATransaction.TransactionStatus.NO_ACCESS;
 			}
 			catch (FileNotFoundException)
@@ -337,42 +345,49 @@ namespace Reptile.AndroidPort
 
 		private static void PromoteSidecarCopyToDestination(string sidecarPath, string destinationPath)
 		{
+			string promotePath = destinationPath + ".promote";
 			try
 			{
-				// File.Copy(..., overwrite: true) is the safest promotion primitive here:
-				// it never consumes the source, so a kill mid-copy leaves the sidecar (the
-				// only complete copy) intact and the next launch simply retries. A rename
-				// swap would first have to delete the known-bad destination or clobber the
-				// sibling .bak, and File.Replace is exactly the FUSE-hostile call this class
-				// already works around on the write path.
-				File.Copy(sidecarPath, destinationPath, true);
-			}
-			catch (IOException exception)
-			{
-				Debug.LogWarning("[Android][Storage] Recovered data from '" + sidecarPath + "' but could not promote it to '" + destinationPath + "': " + exception.Message);
-				return;
-			}
-			catch (UnauthorizedAccessException exception)
-			{
-				Debug.LogWarning("[Android][Storage] Recovered data from '" + sidecarPath + "' but could not promote it to '" + destinationPath + "': " + exception.Message);
-				return;
-			}
-			try
-			{
-				// Durability: make the repaired destination survive a kill before the
-				// caller believes the save is loadable again.
-				using (FileStream durabilityStream = File.Open(destinationPath, FileMode.Open, FileAccess.Write, FileShare.None))
+				// Never File.Copy(..., overwrite: true) straight over destinationPath:
+				// that opens the destination for O_WRONLY|O_TRUNC and throws
+				// UnauthorizedAccessException on a shell/MTP-pushed 0644 file. Copy
+				// into a fresh app-owned staging file instead, flush it, then publish
+				// it with rename(2)-based directory operations (never File.Replace,
+				// which is FUSE-hostile on app storage). sidecarPath is never modified,
+				// so a kill at any point still leaves it recoverable on the next launch.
+				TryDeleteFile(promotePath);
+				File.Copy(sidecarPath, promotePath, true);
+				// Durability: make the staged bytes survive a kill before the rename.
+				using (FileStream durabilityStream = File.Open(promotePath, FileMode.Open, FileAccess.Write, FileShare.None))
 				{
 					durabilityStream.Flush(true);
 				}
+				TryDeleteFile(destinationPath);
+				File.Move(promotePath, destinationPath);
 			}
 			catch (IOException exception)
 			{
-				Debug.LogWarning("[Android][Storage] Recovered '" + destinationPath + "' but its durability flush failed: " + exception.Message);
+				Debug.LogWarning("[Android][Storage] Recovered data from '" + sidecarPath + "' but could not promote it to '" + destinationPath + "': " + exception.Message);
 			}
 			catch (UnauthorizedAccessException exception)
 			{
-				Debug.LogWarning("[Android][Storage] Recovered '" + destinationPath + "' but its durability flush failed: " + exception.Message);
+				Debug.LogWarning("[Android][Storage] Recovered data from '" + sidecarPath + "' but could not promote it to '" + destinationPath + "': " + exception.Message);
+			}
+			finally
+			{
+				try
+				{
+					if (File.Exists(promotePath))
+					{
+						File.Delete(promotePath);
+					}
+				}
+				catch (IOException)
+				{
+				}
+				catch (UnauthorizedAccessException)
+				{
+				}
 			}
 		}
 

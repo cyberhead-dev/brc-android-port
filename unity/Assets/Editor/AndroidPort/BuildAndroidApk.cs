@@ -540,7 +540,7 @@ public static class BuildAndroidApk
 
         // Identity (was empty `{}` — Gradle needs a real package id).
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, PackageId);
-        PlayerSettings.Android.bundleVersionCode = 1;
+        PlayerSettings.Android.bundleVersionCode = 2;
         // bundleVersion stays 1.0.20385 (synced with GOG Patch 3).
 
         // Orientation: landscape-only (AutoRotation + landscape masks).
@@ -556,7 +556,13 @@ public static class BuildAndroidApk
         // flags needless network permissions.
         PlayerSettings.Android.forceInternetPermission = development;
         PlayerSettings.Android.forceSDCardPermission = false;
-        PlayerSettings.runInBackground = true;
+        // E1/E4: a handheld game must not keep ticking (and burning battery /
+        // thermals) while it is in the background, and it reads no
+        // accelerometer — the sensor used to be sampled at 60 Hz for nothing.
+        // Both are re-asserted on every lane so a manual Editor toggle or a
+        // re-exported ProjectSettings can never silently undo them.
+        PlayerSettings.runInBackground = false;
+        PlayerSettings.accelerometerFrequency = 0;
         PlayerSettings.Android.startInFullscreen = true;
 
         // 20:9 / 21:9 handheld panels (Retroid Pocket 6 is 1920x1080 16:9, but

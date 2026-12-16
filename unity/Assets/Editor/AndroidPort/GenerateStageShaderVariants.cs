@@ -182,6 +182,17 @@ public static class GenerateStageShaderVariants
                 AddNormalCombos(collection, entry);
             }
 
+            if (collection.variantCount == before &&
+                entry.Path.StartsWith(CanonicalShaderFolder, StringComparison.Ordinal))
+            {
+                // Keyword-less ForwardBase / unlit shaders (Reptile/Minimap,
+                // Unlit/MarkerShineShader, ...) reject the DIRECTIONAL keyword
+                // sets in AddForwardCombos and would end up with 0 variants,
+                // excluded from `referenced`. Add a plain empty-keyword variant
+                // so they are warmed and referenced in the SVC too.
+                TryAddPlainVariant(collection, entry.Shader);
+            }
+
             if (collection.variantCount > before)
             {
                 referenced[entry.Name] = entry.Shader;
@@ -551,6 +562,48 @@ public static class GenerateStageShaderVariants
         if (!collection.Contains(variant))
         {
             collection.Add(variant);
+        }
+    }
+
+    /// <summary>
+    /// Fallback for keyword-less shaders whose ForwardBase keyword combos all
+    /// fail (Reptile/Minimap, Unlit/MarkerShineShader, ...). Tries an
+    /// empty-keyword variant on ForwardBase first, then on Normal.
+    /// </summary>
+    private static void TryAddPlainVariant(ShaderVariantCollection collection, Shader shader)
+    {
+        int before = collection.variantCount;
+        try
+        {
+            ShaderVariantCollection.ShaderVariant forward = new ShaderVariantCollection.ShaderVariant(
+                shader, PassType.ForwardBase, Array.Empty<string>());
+            if (!collection.Contains(forward))
+            {
+                collection.Add(forward);
+            }
+
+            if (collection.variantCount > before)
+            {
+                return;
+            }
+        }
+        catch (ArgumentException)
+        {
+            // Shader has no ForwardBase pass — fall through to Normal.
+        }
+
+        try
+        {
+            ShaderVariantCollection.ShaderVariant normal = new ShaderVariantCollection.ShaderVariant(
+                shader, PassType.Normal, Array.Empty<string>());
+            if (!collection.Contains(normal))
+            {
+                collection.Add(normal);
+            }
+        }
+        catch (ArgumentException)
+        {
+            // Neither ForwardBase nor Normal accepts an empty keyword set.
         }
     }
 

@@ -6,10 +6,10 @@
 //   sceneDepth vs. surface depth -> foam band (normal-vs-view + FoamMin/Max
 //     distances) and depth gradient lerp (Shallow -> Deep over _DepthMaxDistance)
 //   foam = smoothstep-ish(noise - cutoff*band) blended with _FoamColor
-// Requires the rendering camera to use DepthNormals depth texture mode
-// (the original Windows build supplies _CameraDepthTexture/_CameraNormalsTexture;
-// on Android keep the water camera on DepthNormalsTexture — see docs/SHADERS.md).
-// On tile-based mobile GPUs this is a full-screen depth + normals resolve:
+// Requires the rendering camera to use the Depth depth texture mode for the
+// _CameraDepthTexture band/gradient (on Android the camera ships
+// _CameraDepthTexture; see docs/SHADERS.md).
+// On tile-based mobile GPUs this is a full-screen depth resolve:
 // keep water surfaces few and small (mobile quality preset).
 //
 // B1 (2026-12-08) perf pass — ZERO visual change:
@@ -21,6 +21,20 @@
 //     keyword is declared here.
 // B2 (2026-12-09): removed the dead `float4 wp` (never used) and the
 // `o.viewDepth = o.pos.w` that `COMPUTE_EYEDEPTH` always overwrote.
+// G8 (2026-12-14 opt-w2) — ZERO visual change, two dead full-screen fetches gone:
+//   * `_CameraNormalsTexture` is NEVER bound on Android: no gameplay camera sets
+//     DepthTextureMode.DepthNormals (the only depth flags in the project come from
+//     PPv2 bundles whose stage profiles are empty/Filter_None), so the sample
+//     always returned the unbound constant 0 -> sceneNormal == (0,0,0) ->
+//     ndv == saturate(dot(0, N)) == 0 for EVERY pixel. The foam denominator is
+//     therefore exactly `_FoamMaxDistance - 0 * range == _FoamMaxDistance`, which
+//     is what the shader now uses directly (documented inline at the foam band).
+//     The now-unused view-space `worldNormal` interpolator went with it.
+//   * The `_SurfaceDistortion` fetch + distortion math is wrapped in a uniform
+//     `UNITY_BRANCH if (abs(_SurfaceDistortionAmount) > 1e-4)`: when the amount is
+//     0 the old code added `distortion * 0.0` == (0,0), so skipping the fetch is
+//     bit-identical. The two distortion-free water materials (OasisWater,
+//     AmsterdamWater) now pay 0 texture fetches for it.
 Shader "Reptile/Water" {
     Properties {
         _DepthGradientShallow ("Depth Gradient Shallow", Color) = (0.325,0.807,0.971,0.725)
@@ -65,11 +79,12 @@ Shader "Reptile/Water" {
             float _FoamMinDistance;
 
             UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
-            sampler2D _CameraNormalsTexture;
+            // G8 (2026-12-14 opt-w2): `sampler2D _CameraNormalsTexture;` REMOVED --
+            // no gameplay camera requests DepthNormalsTexture, so the fetch was an
+            // unbound-sampler read that always returned 0 (see the header note).
 
             struct appdata {
                 float4 vertex : POSITION;
-                float3 normal : NORMAL;
                 float2 uv : TEXCOORD0;
             };
             struct v2f {
@@ -77,8 +92,9 @@ Shader "Reptile/Water" {
                 float2 uv : TEXCOORD0;
                 float2 uvDistort : TEXCOORD1;
                 float4 screenPos : TEXCOORD2;
-                half3 worldNormal : TEXCOORD3;
-                float viewDepth : TEXCOORD4;
+                // G8: the view-space worldNormal interpolator is gone; it only fed
+                // the dead _CameraNormalsTexture ndv dot product.
+                float viewDepth : TEXCOORD3;
             };
 
             v2f vert (appdata v) {
@@ -87,10 +103,6 @@ Shader "Reptile/Water" {
                 o.uv = TRANSFORM_TEX(v.uv, _SurfaceNoise);
                 o.uvDistort = TRANSFORM_TEX(v.uv, _SurfaceDistortion);
                 o.screenPos = ComputeScreenPos(o.pos);
-                // Ref vertex outputs the normal in VIEW space (WorldToObject
-                // x MatrixInvV rows, programs.glsl); the _CameraNormalsTexture
-                // sample is view-space too, so the ndv dot must use it.
-                o.worldNormal = normalize(mul((float3x3)UNITY_MATRIX_V, UnityObjectToWorldNormal(v.normal)));
                 // B2: dropped the dead `float4 wp` and the `o.viewDepth =
                 // o.pos.w` that COMPUTE_EYEDEPTH immediately overwrites.
                 COMPUTE_EYEDEPTH(o.viewDepth);
@@ -99,9 +111,16 @@ Shader "Reptile/Water" {
 
             half4 frag (v2f i) : SV_Target {
                 // Distorted scrolling noise (UV math stays float — _Time driven).
-                float2 distortion = tex2D(_SurfaceDistortion, i.uvDistort).xy * 2.0 - 1.0;
-                float2 noiseUV = i.uv + _Time.yy * _SurfaceNoiseScroll
-                    + distortion * _SurfaceDistortionAmount;
+                // G8: the distortion texture tap + the `distortion * amount` term are
+                // skipped when the material has no distortion (amount == 0), where the
+                // old code added (tex * 2 - 1) * 0.0 == (0,0) exactly.
+                float2 distortion = float2(0.0, 0.0);
+                UNITY_BRANCH if (abs(_SurfaceDistortionAmount) > 1e-4)
+                {
+                    distortion = tex2D(_SurfaceDistortion, i.uvDistort).xy * 2.0 - 1.0;
+                    distortion *= _SurfaceDistortionAmount;
+                }
+                float2 noiseUV = i.uv + _Time.yy * _SurfaceNoiseScroll + distortion;
                 half noise = tex2D(_SurfaceNoise, noiseUV).x;
 
                 float2 suv = i.screenPos.xy / i.screenPos.w;
@@ -109,11 +128,15 @@ Shader "Reptile/Water" {
                 float surfaceDepth = i.viewDepth;
                 float depthDiff = sceneDepth - surfaceDepth;
 
-                // Foam band from view-angle + distance. Ref (programs.glsl):
-                // width = Max - ndv*(Max-Min) (wide at grazing angles).
-                half3 sceneNormal = tex2D(_CameraNormalsTexture, suv).xyz;
-                half ndv = saturate(dot(sceneNormal, normalize(i.worldNormal)));
-                half foamDenom = _FoamMaxDistance - ndv * (_FoamMaxDistance - _FoamMinDistance);
+                // Foam band from distance only. Ref (programs.glsl) widens the band
+                // at grazing angles: width = Max - ndv*(Max-Min), with
+                // ndv = saturate(dot(viewSpaceSceneNormal, viewSpaceSurfaceNormal)).
+                // G8: _CameraNormalsTexture is unbound on Android (see header), so the
+                // sampled normal is always (0,0,0) => ndv == 0 for every pixel =>
+                // foamDenom == _FoamMaxDistance exactly. Kept as the explicit
+                // constant fallback instead of a dead full-screen texture fetch.
+                // (_FoamMinDistance stays declared: it is still a material property.)
+                half foamDenom = _FoamMaxDistance;
                 half foamDist = saturate(depthDiff / foamDenom);
                 half foamBand = foamDist * _SurfaceNoiseCutoff - 0.01;
                 half foam = saturate((noise - foamBand) * 50.0);
@@ -136,3 +159,6 @@ Shader "Reptile/Water" {
 // (Baked Non-Directional + Baked Shadowmask). This comment busts Unity's
 // per-source shader build cache so the Android payload recompiles with them.
 // 2026-12-08 B1: FP16 colour/foam pass (same cache-bust reason).
+// 2026-12-14 opt-w2: G8 dead _CameraNormalsTexture fetch removed + _SurfaceDistortion branch
+//   (cache-bust: forces Unity to recompile this source instead of
+//   reusing the per-source cached payload.)

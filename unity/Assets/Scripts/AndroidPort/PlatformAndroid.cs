@@ -56,11 +56,17 @@ namespace Reptile.AndroidPort
 
 		protected override void SetRewiredEventSystemParameters(RewiredStandaloneInputModule rewiredStandAloneInputModule)
 		{
-			// Gamepad-first: no mouse cursor driving the UI, and touch stays off
-			// until the overlay milestone wires VirtualAndroidInput.
+			// Gamepad-first: no mouse cursor driving the UI, and mouse input
+			// stays off even on touch-capable panels. Touch input is ON
+			// (Step 1 menu-touch fix): RewiredStandaloneInputModule.ProcessTouchEvents
+			// is independent of the Rewired Mouse controller — finger taps land
+			// as UI pointer press/click events while TouchCameraEnabled == false
+			// keeps the Rewired Mouse disabled (ApplyAndroidTouchCameraGate), so
+			// touch drags can never orbit the gameplay camera (cameraX/Y 13/14
+			// are Mouse-controller bindings that read 0 while it is disabled).
 			rewiredStandAloneInputModule.allowMouseInput = false;
 			rewiredStandAloneInputModule.allowMouseInputIfTouchSupported = false;
-			rewiredStandAloneInputModule.allowTouchInput = false;
+			rewiredStandAloneInputModule.allowTouchInput = true;
 		}
 	}
 }

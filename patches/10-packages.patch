@@ -1,5 +1,5 @@
 diff --git a/Packages/manifest.json b/Packages/manifest.json
-index 629dcfb3d..9ab0fba65 100644
+index 629dcfb..9ab0fba 100644
 --- a/Packages/manifest.json
 +++ b/Packages/manifest.json
 @@ -5,7 +5,6 @@

@@ -107,6 +107,26 @@ namespace Reptile.AndroidPort
 		private static long s_targetWorkDurationNanos;
 		private static long s_lastFrameTimestamp;
 
+		// --- ADPF-1: zero-alloc reporting ------------------------------------
+		//
+		// `hintSession.Call("reportActualWorkDuration", actualNanos)` boxes the
+		// long, builds an object[1] and walks AndroidJavaObject's reflection
+		// cache every reported frame (60/s at 120 Hz). The two session methods
+		// take one long and return void, so their jmethodIDs are resolved once
+		// and called through the raw JNI bridge with a single reused jvalue —
+		// no boxing, no object[] allocation, no managed call marshalling.
+		private static IntPtr s_reportMethodId;
+		private static IntPtr s_updateTargetMethodId;
+		private static jvalue[] s_singleLongArg;
+		private static int s_lastCheckedTargetFrameRate = int.MinValue;
+
+		// ADPF-1: raw JNI does not surface Java exceptions as managed exceptions;
+		// it leaves them pending on the calling thread. Any pending exception is
+		// cleared, logged once and permanently disables the raw-JNI fast path so
+		// an OEM/HAL Java throw can never poison the Unity main thread.
+		private static bool s_rawJniFastPathDisabled;
+		private static bool s_rawJniFailureLogged;
+
 		// --- GameManager game state (API 33+) -------------------------------
 		private static AndroidJavaObject s_gameManager;
 		private static bool s_gameManagerResolved;
@@ -271,7 +291,7 @@ namespace Reptile.AndroidPort
 			// not "missing its deadline". Reporting resumes on the first frame
 			// after resume, with the sample window reset so the pause gap is never
 			// measured as a single huge frame.
-			s_reporting = !pauseStatus && s_hintActive;
+			s_reporting = !pauseStatus && s_hintActive && !s_rawJniFastPathDisabled;
 			s_lastFrameTimestamp = 0L;
 			s_frameCounter = 0;
 		}
@@ -310,11 +330,19 @@ namespace Reptile.AndroidPort
 
 					// The menu exposes a 60/120 Hz cap: keep the reported deadline
 					// in sync with whatever the game is currently targeting.
-					long target = ResolveTargetWorkDurationNanos();
-					if (target != s_targetWorkDurationNanos)
+					// ADPF-1: only re-resolve the deadline when the cap actually
+					// changed (or when the game is uncapped/panel-paced and the
+					// refresh rate is therefore authoritative).
+					int targetFrameRate = Application.targetFrameRate;
+					if (targetFrameRate != s_lastCheckedTargetFrameRate || targetFrameRate <= 0)
 					{
-						s_targetWorkDurationNanos = target;
-						TryUpdateTargetWorkDuration(target);
+						s_lastCheckedTargetFrameRate = targetFrameRate;
+						long target = ResolveTargetWorkDurationNanos();
+						if (target != s_targetWorkDurationNanos)
+						{
+							s_targetWorkDurationNanos = target;
+							TryUpdateTargetWorkDuration(target);
+						}
 					}
 
 					long actualNanos = TicksToNanoseconds(now - s_lastFrameTimestamp);
@@ -398,42 +426,161 @@ namespace Reptile.AndroidPort
 			s_frameCounter = 0;
 			s_lastFrameTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
 			s_targetWorkDurationNanos = target;
+			// ADPF-1: force the first report tick to re-verify the deadline
+			// against whatever the frame-rate cap is at that moment.
+			s_lastCheckedTargetFrameRate = int.MinValue;
 			Debug.Log(AdpfLogTag + "PerformanceHintSession active: tids=[" + FormatThreadIds(tids) + "] target=" + target + "ns");
 		}
 
 		private static void TryUpdateTargetWorkDuration(long targetNanos)
 		{
-			try
-			{
-				s_hintSession.Call("updateTargetWorkDuration", targetNanos);
-				Debug.Log(AdpfLogTag + "target work duration updated to " + targetNanos + "ns.");
-			}
-			catch (Exception exception)
+			if (!TryCallVoidLongMethod(ref s_updateTargetMethodId, "updateTargetWorkDuration", targetNanos))
 			{
 				if (!s_reportFailureLogged)
 				{
 					s_reportFailureLogged = true;
-					Debug.LogWarning(AdpfLogTag + "updateTargetWorkDuration(" + targetNanos + ") failed (reports continue): " + exception.Message);
+					Debug.LogWarning(AdpfLogTag + "updateTargetWorkDuration(" + targetNanos + ") failed (reports continue).");
 				}
+				return;
 			}
+			Debug.Log(AdpfLogTag + "target work duration updated to " + targetNanos + "ns.");
 		}
 
 		private static void TryReportActualWorkDuration(long actualNanos)
 		{
+			if (TryCallVoidLongMethod(ref s_reportMethodId, "reportActualWorkDuration", actualNanos))
+			{
+				return;
+			}
+			// A ROM that advertises the service but rejects reports must not
+			// produce one exception per frame: log once, then stop reporting.
+			s_reporting = false;
+			if (!s_reportFailureLogged)
+			{
+				s_reportFailureLogged = true;
+				Debug.LogWarning(AdpfLogTag + "reportActualWorkDuration(" + actualNanos + ") failed; reporting disabled for this session.");
+			}
+		}
+
+		/// <summary>
+		/// ADPF-1: invoke a <c>(long) -&gt; void</c> method on the hint session with
+		/// ZERO managed allocations. The jmethodID is resolved once and a single
+		/// reused <see cref="jvalue"/> slot carries the argument, so a per-frame
+		/// report never boxes the long nor builds an <c>object[]</c>.
+		/// Returns false when the session/method is unavailable or the call
+		/// throws; callers keep their existing one-shot failure logging.
+		/// </summary>
+		private static bool TryCallVoidLongMethod(ref IntPtr methodId, string methodName, long argument)
+		{
+			if (s_rawJniFastPathDisabled || s_hintSession == null)
+			{
+				return false;
+			}
+			IntPtr rawSession;
 			try
 			{
-				s_hintSession.Call("reportActualWorkDuration", actualNanos);
+				rawSession = s_hintSession.GetRawObject();
 			}
-			catch (Exception exception)
+			catch (Exception)
 			{
-				// A ROM that advertises the service but rejects reports must not
-				// produce one exception per frame: log once, then stop reporting.
-				s_reporting = false;
-				if (!s_reportFailureLogged)
+				return false;
+			}
+			if (rawSession == IntPtr.Zero)
+			{
+				return false;
+			}
+			if (methodId == IntPtr.Zero)
+			{
+				methodId = ResolveVoidLongMethodId(methodName);
+				if (methodId == IntPtr.Zero)
 				{
-					s_reportFailureLogged = true;
-					Debug.LogWarning(AdpfLogTag + "reportActualWorkDuration(" + actualNanos + ") failed; reporting disabled for this session: " + exception.Message);
+					return false;
 				}
+			}
+			if (s_singleLongArg == null)
+			{
+				s_singleLongArg = new jvalue[1];
+			}
+			s_singleLongArg[0].j = argument;
+			try
+			{
+				AndroidJNI.CallVoidMethod(rawSession, methodId, s_singleLongArg);
+				if (HandlePendingJniException("CallVoidMethod", methodName))
+				{
+					methodId = IntPtr.Zero;
+					return false;
+				}
+				return true;
+			}
+			catch (Exception)
+			{
+				// Drop the id so a recreated session (new class loader) resolves
+				// it again instead of retrying a stale method.
+				methodId = IntPtr.Zero;
+				return false;
+			}
+			finally
+			{
+				s_singleLongArg[0].j = 0L;
+			}
+		}
+
+		/// <summary>
+		/// ADPF-1: clear any pending Java exception left behind by a raw JNI
+		/// method-id lookup or call. Returns true when one was found; the raw-JNI
+		/// fast path is then permanently disabled and reporting stops cleanly so
+		/// the exception can never leak into the next JNI call.
+		/// </summary>
+		private static bool HandlePendingJniException(string operation, string methodName)
+		{
+			IntPtr pendingException = AndroidJNI.ExceptionOccurred();
+			if (pendingException == IntPtr.Zero)
+			{
+				return false;
+			}
+			AndroidJNI.ExceptionClear();
+			s_rawJniFastPathDisabled = true;
+			s_reporting = false;
+			s_reportMethodId = IntPtr.Zero;
+			s_updateTargetMethodId = IntPtr.Zero;
+			if (!s_rawJniFailureLogged)
+			{
+				s_rawJniFailureLogged = true;
+				// Suppress the generic report-failure warning: this one-shot line
+				// already explains why reporting stopped.
+				s_reportFailureLogged = true;
+				Debug.LogWarning(AdpfLogTag + "raw-JNI " + operation + "(" + methodName + ") left a pending Java exception; cleared it and disabled raw-JNI ADPF reporting for this session.");
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// ADPF-1: <c>(J)V</c> method id on the hint session's class, or
+		/// <see cref="IntPtr.Zero"/> when the ROM's class does not expose it.
+		/// </summary>
+		private static IntPtr ResolveVoidLongMethodId(string methodName)
+		{
+			if (s_rawJniFastPathDisabled)
+			{
+				return IntPtr.Zero;
+			}
+			try
+			{
+				IntPtr rawClass = s_hintSession.GetRawClass();
+				if (rawClass == IntPtr.Zero)
+				{
+					return IntPtr.Zero;
+				}
+				IntPtr methodId = AndroidJNIHelper.GetMethodID(rawClass, methodName, "(J)V");
+				if (HandlePendingJniException("GetMethodID", methodName))
+				{
+					return IntPtr.Zero;
+				}
+				return methodId;
+			}
+			catch (Exception)
+			{
+				return IntPtr.Zero;
 			}
 		}
 
@@ -442,6 +589,11 @@ namespace Reptile.AndroidPort
 			s_hintActive = false;
 			s_reporting = false;
 			s_lastFrameTimestamp = 0L;
+			// ADPF-1: a new session is created from the same class, but the ids
+			// are cheap to re-resolve and must never outlive their session.
+			s_reportMethodId = IntPtr.Zero;
+			s_updateTargetMethodId = IntPtr.Zero;
+			s_lastCheckedTargetFrameRate = int.MinValue;
 			if (s_hintSession != null)
 			{
 				try

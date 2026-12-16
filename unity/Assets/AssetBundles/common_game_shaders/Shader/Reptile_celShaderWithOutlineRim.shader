@@ -34,7 +34,16 @@ Shader "Reptile/celShaderWithOutlineRim" {
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
-            #pragma multi_compile_fwdbase
+            // G1 (2026-12-14 opt-w2): `#pragma multi_compile_fwdbase` REMOVED.
+            // Verified: this pass uses NO AutoLight.cginc symbol (no
+            // LIGHT_ATTENUATION / SHADOW_ATTENUATION / LIGHTING_COORDS /
+            // TRANSFER_VERTEX_TO_FRAGMENT), never samples a lightmap, a baked
+            // shadowmask or _ShadowMapTexture, and reads only the always-bound
+            // forward-base globals (_WorldSpaceLightPos0 is unused here too — the
+            // ramp is driven by the fresnel term — and _LightColor0 comes from
+            // Lighting.cginc). Matches the GT note in the header: the decompiled
+            // fragment has NO shadowmap sample. Every fwdbase variant was an
+            // identical clone of the base program.
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
 
@@ -160,3 +169,6 @@ Shader "Reptile/celShaderWithOutlineRim" {
 // retained by the project's GraphicsSettings custom lightmap stripping
 // (Baked Non-Directional + Baked Shadowmask). This comment busts Unity's
 // per-source shader build cache so the Android payload recompiles with them.
+// 2026-12-14 opt-w2: G1 dropped the unused multi_compile_fwdbase variant cross product
+//   (cache-bust: forces Unity to recompile this source instead of
+//   reusing the per-source cached payload.)

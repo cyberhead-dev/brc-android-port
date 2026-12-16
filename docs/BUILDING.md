@@ -57,7 +57,7 @@ assets. There are two ways to run it — the second one is optional:
 │ patched Unity project     │
 └──────┬─────────────┬──────┘
        │             │
-       │             └──▶ BuildAndroidApk  ──▶ brc-android-v1.0.0.apk
+       │             └──▶ BuildAndroidApk  ──▶ brc-android-v1.1.0.apk
        │                                        (+ embedded common_game_shaders)
        ▼
 BuildAndroidAssetBundles
@@ -245,7 +245,7 @@ exists in the pristine export and is **replaced** with our clean-room version:
 
 | From `unity/` | To `unity-project/` | Files |
 |---|---|---|
-| `Assets/Scripts/AndroidPort/` | `Assets/Scripts/AndroidPort/` | 24 `.cs` + 24 `.meta` |
+| `Assets/Scripts/AndroidPort/` | `Assets/Scripts/AndroidPort/` | 29 `.cs` + 29 `.meta` |
 | `Assets/Editor/AndroidPort/` | `Assets/Editor/AndroidPort/` | 15 `.cs` + 15 `.meta` |
 | `Assets/Resources/AndroidPort/` | `Assets/Resources/AndroidPort/` | 2 manifests + 2 `.meta` |
 | `Assets/link.xml` | `Assets/link.xml` | 1 + `.meta` |
@@ -316,7 +316,7 @@ report **`Dependencies: []`** — no external bundle references.
 > Use the manual sequence below only when you want to inspect or change a stage.
 
 The overlay in Step 2 covers the **new** files. The **modified** game files —
-78 `Assembly-CSharp` `.cs` files (69 ported + 9 Patch 3 GOG Galaxy `#if !UNITY_ANDROID`
+96 `Assembly-CSharp` `.cs` files (87 ported + 9 Patch 3 GOG Galaxy `#if !UNITY_ANDROID`
 guards), 9 `ProjectSettings/*` files, `Packages/manifest.json`, and
 `Assets/MonoBehaviour/coreAssetBundleCollection.asset` — are carried by the
 11 patches in `patches/`.
@@ -324,7 +324,7 @@ guards), 9 `ProjectSettings/*` files, `Packages/manifest.json`, and
 #### Current status
 
 > ✅ **Generated & Verified (baseline: GOG `1.0.20385` / AssetRipper 2.0.0).**
-> All 11 patches (`01-platform.patch` through `11-corecollection.patch`, 89 files)
+> All 11 patches (`01-platform.patch` through `11-corecollection.patch`, 107 files)
 > apply with **zero fuzz** (`git apply --check`) on an independent fresh
 > `1.0.20385` export and compile cleanly for Android in Unity `2021.3.27f1`
 > (`0 error CS`, `0 Shader error`, post-plugin-exclusion Tundra build green).
@@ -343,7 +343,7 @@ overlay → patch → Unity Android build → APK → Android data chain in one 
 
 #### Why patches and not whole files?
 
-The 78 modified `.cs` files are derived from a **decompiled** commercial
+The 96 modified `.cs` files are derived from a **decompiled** commercial
 assembly. Shipping them verbatim would redistribute Team Reptile's code.
 Shipping only the *delta* against a baseline the user regenerates from their own
 copy keeps the repository clean-room. The same logic applies to the
@@ -433,10 +433,10 @@ If you prefer the provided launcher (it picks the right interpreter):
 Expected:
 
 ```text
-Donor pack OK: 5532602 B, 51 shader(s), 12 compute shader(s), … CGS abi 56aec816bd002be3
+Donor pack OK: 5529863 B, 51 shader(s), 12 compute shader(s), … CGS abi 855d139bfe5014e3
 ```
 
-**~5.28 MiB** total. It contains **no** Bomb Rush Cyberfunk shader — the
+**~5.27 MiB** total. It contains **no** Bomb Rush Cyberfunk shader — the
 exporter hard-fails if a canonical `common_game_shaders` name or any
 `Reptile/*` shader would be packed. It holds only engine shaders
 (`Standard`, `Particles/Standard Unlit`, `Skybox/*`, `Nature/Terrain/*`,
@@ -477,7 +477,10 @@ Expected log line:
 Build result: Succeeded in 12.6s
 ```
 
-and a `~26.8 MiB` APK whose only permission is `VIBRATE`.
+and a `~27.8 MiB` APK whose only permission is `VIBRATE`. The v1.1.0 build
+stamps `versionCode 2` and accepts both the current shader ABI
+(`855d139bfe5014e3`) and v1.0.0's (`56aec816bd002be3`) for seamless in-place
+upgrades.
 
 #### 5.2 Signing — `D4-01` (implemented; generate your own keystore)
 
@@ -545,10 +548,10 @@ keytool -genkeypair -v \
 # then re-sign the build output (a debug-signed APK by default):
 apksigner sign \
   --ks brc-android-release.jks --ks-key-alias brc-android \
-  --out brc-android-v1.0.0.apk \
+  --out brc-android-v1.1.0.apk \
   builds/brc-playtest.apk
 
-apksigner verify --print-certs brc-android-v1.0.0.apk
+apksigner verify --print-certs brc-android-v1.1.0.apk
 ```
 
 `apksigner` ships with the Android SDK build-tools inside the Unity Android
@@ -608,7 +611,9 @@ Then write `"$DATA/Assets/brc_asset_version.json"` with `bundleCount: 86`,
 `converterVersion: "build-from-gog"`, `shaderAbiVersion` equal to
 `ExpectedShaderAbiVersion` in
 [`../unity/Assets/Scripts/AndroidPort/AndroidContent.cs`](../unity/Assets/Scripts/AndroidPort/AndroidContent.cs)
-(`56aec816bd002be3` for the current shader set), and a `bundles` map of
+(`855d139bfe5014e3` for the current shader set; v1.0.0's
+`56aec816bd002be3` also remains accepted for in-place upgrades), and a `bundles`
+map of
 `{"<bundle>": {"size": …, "sha256": …}}` for all 86 names
 (`common_game_shaders` → `"bundledInApk": true`).
 
@@ -642,7 +647,7 @@ either to the device and import it from the first-run setup screen (see
 | Shaders compile | `BRC/Android/Validate Shaders` | `PASSED: … 0 errors` |
 | 86 bundles | `BRC/Android/Rebuild All 86 AssetBundles` | `Built 86/86`, names match depot |
 | Scene payloads | `strings builds/AndroidAssetBundles/<stage>` | `BuildPlayer-<Scene>` present |
-| Donor pack | `--export-donor-pack` | `5,532,602 B`, 51 shaders, 12 compute |
+| Donor pack | `--export-donor-pack` | `5,529,863 B`, 51 shaders, 12 compute, abi `855d139bfe5014e3` |
 | APK | `apksigner verify --print-certs` + the `unzip`/`aapt2` checks above | expected DN, `VIBRATE`-only, `arm64-v8a`, `Stored` shaders |
 | Android data | `./build-from-gog.sh …` summary lines | `brc-android-data/` with 85 bundles + 9 `.fods` + `brc_asset_version.json`, and `brc-android-assets.zip` |
 | End to end | install on a clean device + SAF import | 8 stages playable |

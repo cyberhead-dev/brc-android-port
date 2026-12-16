@@ -128,19 +128,27 @@ Shader "Unlit/DreamSwirlShader" {
                 float uprime = t * _ColorRotation + phase;
                 float wrapped = uprime >= -uprime ? frac(abs(uprime)) : -frac(abs(uprime));
 
-                fixed4 pal = tex2D(_MainTex, float2(wrapped, _PaletteIndex));
+                half4 pal = (half4)tex2D(_MainTex, float2(wrapped, _PaletteIndex));
 
                 // Bottom black-gradient fade (object X < 0 side). Ref composites
                 // rgb and alpha with DIFFERENT factors: rgb *= 1-BGA*(1-g),
                 // alpha *= BGA*BGA-BGA+1 (g-independent). All shipped mats use
                 // BGA=0 (both factors = 1), so this is latent-only.
-                float g = saturate(i.objPos.x * 10.0);
-                float gf = 1.0 - _BlackGradientApply * (1.0 - g);
+                // G2 (2026-12-14 opt-w2): the gradient/alpha tail runs in half —
+                // `g` is a 0..1 ramp, BGA is a 0/1-typical uniform (the factor is
+                // exactly 1.0 at BGA=0 either way), and every palette channel is an
+                // 8-bit value that fp16 represents exactly. The `_MovementAlpha`
+                // reveal term is the only inexact input: it rounds to <= 5e-4, i.e.
+                // <= 0.13 of one 8-bit alpha step (sub-LSB). The domain-warp
+                // accumulator, the palette wrap coordinate and the `atan2/acos`
+                // polar mapping stay float (narrowing those would shift the pattern).
+                half g = saturate((half)i.objPos.x * 10.0h);
+                half gf = 1.0h - (half)_BlackGradientApply * (1.0h - g);
                 pal.rgb *= gf;
-                pal.a *= i.misc0.w;
+                pal.a *= (half)i.misc0.w;
 
                 // Alpha: trunc-based reveal driven by _MovementAlpha.
-                float a = clamp(pal.a + (1.0 - trunc(pal.a)) * _MovementAlpha, 0.0, 1.0);
+                half a = clamp(pal.a + (1.0h - trunc(pal.a)) * (half)_MovementAlpha, 0.0h, 1.0h);
                 return fixed4(pal.rgb, a);
             }
             ENDCG
@@ -152,3 +160,6 @@ Shader "Unlit/DreamSwirlShader" {
 // retained by the project's GraphicsSettings custom lightmap stripping
 // (Baked Non-Directional + Baked Shadowmask). This comment busts Unity's
 // per-source shader build cache so the Android payload recompiles with them.
+// 2026-12-14 opt-w2: G2 half palette/black-gradient/alpha tail
+//   (cache-bust: forces Unity to recompile this source instead of
+//   reusing the per-source cached payload.)

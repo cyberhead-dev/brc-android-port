@@ -1,5 +1,5 @@
 diff --git a/Assets/Scripts/Assembly-CSharp/DynamicBone.cs b/Assets/Scripts/Assembly-CSharp/DynamicBone.cs
-index 8c1d41243..ed3f868d6 100644
+index 8c1d412..ed3f868 100644
 --- a/Assets/Scripts/Assembly-CSharp/DynamicBone.cs
 +++ b/Assets/Scripts/Assembly-CSharp/DynamicBone.cs
 @@ -20,11 +20,11 @@ public class DynamicBone : MonoBehaviour
@@ -772,7 +772,7 @@ index 8c1d41243..ed3f868d6 100644
  		}
  	}
 diff --git a/Assets/Scripts/Assembly-CSharp/DynamicBoneCollider.cs b/Assets/Scripts/Assembly-CSharp/DynamicBoneCollider.cs
-index 1bc94274f..6708fbda4 100644
+index 1bc9427..6708fbd 100644
 --- a/Assets/Scripts/Assembly-CSharp/DynamicBoneCollider.cs
 +++ b/Assets/Scripts/Assembly-CSharp/DynamicBoneCollider.cs
 @@ -7,12 +7,117 @@ public class DynamicBoneCollider : DynamicBoneColliderBase

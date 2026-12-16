@@ -59,9 +59,22 @@ Shared properties across the Ambient family:
 built-in screen-space shadow collection. It implements the exact four
 subshader/pass contract the Built-in RP requires (`HardShadow`,
 `HardShadow_FORCE_INV_PROJECTION_IN_PS`, `PCF_SOFT`,
-`PCF_SOFT_FORCE_INV_PROJECTION_IN_PS`) with a widened 5×5 tent PCF
-(≈ 6.75 texels of softness, no extra taps, no shimmer), sky/out-of-range
-early-outs, and FP16 tent weights.
+`PCF_SOFT_FORCE_INV_PROJECTION_IN_PS`) with the V2 collector:
+
+- 0-tap quad-derivative depth-normal reconstruction with a silhouette-safe
+  fallback, plus receiver-side normal bias scaled per cascade texel.
+- Cascade-adaptive PCF — 9-tap on cascades 0–1, 5-tap quincunx on cascades 2–3,
+  with a narrowed 10% cascade blend ring.
+- 4-step screen-space contact shadows with an already-shadowed early-out and
+  distance fade-out.
+- Backface shadow-fetch skips on the lightmapped `Ambient Environment*`
+  shaders and a vertex-normal backface terminator.
+- Dual GLES3/Vulkan program set.
+
+Dynamic character illumination lives in `Reptile/Ambient Character` (per-pixel
+world shadow receiving through the raw shadow map, stage-palette cel rim and
+hemisphere shadow volume). Ultra keeps full `4096 / 4-cascade / 50 m / 8× MSAA`
+quality while tiny-prop and crowd shadow pruning trims GPU cost.
 
 It is wired through `GraphicsSettings.asset`:
 `m_ScreenSpaceShadows.m_Mode = 2` (custom) → this shader.
@@ -87,7 +100,7 @@ init so grazing-angle geometry stops shimmering.
 ## 2. Asset loading: thin APK + external bundles
 
 ```text
-APK  assets/Assets/common_game_shaders      ← 1.21 MB, Stored (0% compression)
+APK  assets/Assets/common_game_shaders      ← 1.09 MB, Stored (0% compression)
      assets/bin/Data/…                      ← Unity runtime + our AndroidPort only
      (NO .fods, NO textures, NO meshes, NO music, NO levels)
 
@@ -120,7 +133,8 @@ fallback when the APK copy is somehow missing.
   APK, resolves readable paths, and validates the installed set in <5 ms:
   85 external bundles + `common_game_shaders` + `English.fods` +
   `brc_asset_version.json` with `bundleCount == 86` and
-  `shaderAbiVersion == 56aec816bd002be3`.
+  `shaderAbiVersion == 855d139bfe5014e3` (v1.0.0's `56aec816bd002be3` remains
+  accepted for seamless in-place upgrades).
 - `IsIgnoredBundleFile()` filters `*.manifest`, `*.meta`, dot files, `.json`
   and `.tmp` so converter metadata never registers as a phantom 87th bundle.
 
@@ -143,8 +157,14 @@ The port adds:
   `ButtonLT = 6`, `ButtonRT = 7`, `ButtonL3 = 8`), radial deadzone, D-pad-as-
   phone-cursor with frame-stable edges, cached axis-name strings (zero
   allocations per frame), rumble via `Handheld.Vibrate`.
-- `VirtualAndroidInput` / `IAndroidInputSource` — an injection seam reserved for
-  a future on-screen touch overlay.
+- `VirtualAndroidInput` / `IAndroidInputSource` — the injection seam behind the
+  on-screen touch overlay (`AndroidTouchOverlay` / `AndroidTouchSettings`):
+  floating stick, look pad, context-aware buttons, `TOUCH OVERLAY: AUTO /
+  ALWAYS ON / OFF`, `WITH CONTROLLER: DISABLE TOUCH / ALLOW TOUCH`, opacity, size
+  and look sensitivity under **Options → Game → Touch Controls**.
+- Direct touchscreen graffiti line-dragging (`GraffitiGame` +
+  `AndroidTouchOverlay`) projects fingers through the spray camera onto active
+  spray nodes — works even with the touch overlay off or a controller connected.
 
 Per-frame cost is zero-allocation by construction: no `GetJoystickNames()`
 string churn, no per-frame dictionary lookups.
@@ -223,6 +243,13 @@ progress.
 That is why the APK declares **no** storage permission — the SAF grant is
 per-file/per-tree and lives entirely inside the system picker.
 
+### Options → Game / Video additions
+
+- **Touch Controls** sits in **Options → Game** alongside **Back Up Saves** /
+  **Restore Saves**, with debounced gamepad navigation.
+- **Frame Rate** (`60 FPS` / display max) is its own row in **Options → Video**,
+  separate from **Resolution**.
+
 ---
 
 ## 7. The converter, `brc-android-convert` v1.2.0
@@ -252,7 +279,7 @@ so it works too.
 ### The donor pack
 
 The old workflow needed a **1.09 GiB** directory of Android-built bundles just to
-borrow the engine shaders. v1.2.0 replaces that with a **5.28 MiB** zip
+borrow the engine shaders. v1.2.0 replaces that with a **5.27 MiB** zip
 containing:
 
 - 51 Unity built-in / UPM `Shader` typetrees (`Standard` with 433 combos,
@@ -261,7 +288,8 @@ containing:
 - 12 PPv2 `ComputeShader`s,
 - 2 deduplicated override copies for the 36-combo
   `Particles/Standard Unlit` (`_ALPHATEST_ON`) variant set,
-- the CGS catalogue (CAB name, ABI, 48 canonical `{name → pathID}` entries),
+- the CGS catalogue (CAB name, ABI `855d139bfe5014e3`, 48 canonical
+  `{name → pathID}` entries),
 - a false-only mesh-readability map (8 combined bundles + 7,480 mesh names).
 
 Binary typetree fields are stored as raw `.bin` blobs with a tagged encoder, so
@@ -303,7 +331,7 @@ BRC/Android/Build Playtest APK
       • isGame, appCategory="game", game_mode_config.xml
       • strip .fods, add noCompress entries, remove INTERNET
   └─ verify boot.config has no gfx-disable-mt-rendering=1
-                                                ──▶ builds/brc-playtest.apk (~26.8 MiB)
+                                                ──▶ builds/brc-playtest.apk (~27.8 MiB)
 ```
 
 The bundle-name map is **explicit** rather than derived from the in-memory

@@ -3,10 +3,10 @@
 This directory holds the **Track B** clean-room patchset for the Bomb Rush
 Cyberfunk Android port.
 
-**Status: ✅ Generated & Verified (2026-12-14 — baseline: GOG `1.0.20385` Patch 3, AssetRipper 2.0.0).**
+**Status: ✅ Generated & Verified (2026-12-16, v1.1.0 refresh — baseline: GOG `1.0.20385` Patch 3, AssetRipper 2.0.0).**
 
-This directory holds **11 unified patch files covering 89 modified game files**
-(78 `Assembly-CSharp` files incl. 9 Patch 3 GOG Galaxy `#if !UNITY_ANDROID`
+This directory holds **11 unified patch files covering 107 modified game files**
+(96 `Assembly-CSharp` files incl. 9 Patch 3 GOG Galaxy `#if !UNITY_ANDROID`
 guards, 9 `ProjectSettings/*` files, `Packages/manifest.json`, and
 `Assets/MonoBehaviour/coreAssetBundleCollection.asset`), verified with
 **zero-fuzz `git apply --check`** on an independent fresh `1.0.20385` export
@@ -22,9 +22,9 @@ a decompilation of Team Reptile's commercial `Assembly-CSharp.dll`. See
 ## Why diffs and not whole files
 
 `Assembly-CSharp.dll` is Team Reptile's proprietary game code. The port modifies
-78 of its decompiled C# files.
+96 of its decompiled C# files.
 
-- Publishing those 78 files verbatim would redistribute Team Reptile's code.
+- Publishing those 96 files verbatim would redistribute Team Reptile's code.
 - Publishing only the **unified diff against a baseline you regenerate from your
   own copy** means the patchset contains **none** of the original code — only
   the lines we changed plus context. Without your own legally owned GOG install
@@ -74,18 +74,18 @@ maintainer B's export if the AssetRipper version differs. Builders should:
 
 ---
 
-## Patch Files (11 patches, 89 files — GOG `1.0.20385` baseline)
+## Patch Files (11 patches, 107 files — GOG `1.0.20385` baseline)
 
 | Patch | Files | Scope |
 |---|---:|---|
 | `01-platform.patch` | 12 | `APlatform`, `Bootstrap`, `Core`, `GogGalaxyManager` + 8 Patch 3 GOG Galaxy files (`#if !UNITY_ANDROID`) |
-| `02-input.patch` | 7 | `GameInput`, `InputSelectionRowController`, `InputSettings`, `OptionsMenuInputTab`, `RewiredControllerHandler`, `RewiredStructUtility`, `SettingsData` |
-| `03-asset-loading.patch` | 5 | `Assets`, `BaseModule`, `StageManager`, `SwitchStageInstruction`, `UnloadSceneInstruction` |
+| `02-input.patch` | 10 | `GameInput`, `InputSelectionRowController`, `InputSettings`, `OptionsMenuInputTab`, `RewiredControllerHandler`, `RewiredStructUtility`, `SettingsData`, `GraffitiGame`, `OptionsMenu`, `PauseMenu` |
+| `03-asset-loading.patch` | 10 | `Assets`, `BaseModule`, `StageManager`, `SwitchStageInstruction`, `UnloadSceneInstruction`, `AnimationAssetManager`, `CharacterLoader`, `GamePrefabLoader`, `MoveStyleLoader`, `SplashScreen` |
 | `04-rendering-lifecycle.patch` | 10 | `AmbientManager`, `CharacterVisual`, `ExplosionMaterialData`, `Explosive`, `MapPin`, `Mapcontroller`, `PlayerPhoneCameras`, `SkyboxRotate`, `SunFlareGPU`, `SunGlare` |
 | `05-animation.patch` | 2 | `DynamicBone`, `DynamicBoneCollider` |
 | `06-storage-localization.patch` | 4 | `AStorage`, `FodsDocumentLoader`, `TextMeshProButtonGlyphFormatter`, `TextMeshProGameTextLocalizer` |
-| `07-frame-pacing.patch` | 36 | `Boostpack`, `AudioManager`, `BaseGroundDetection`, `BasicEnemy`, `BirdBehaviour`, `Bullet`, `Car`, `CarVisualAudio`, `CarsMoveHandler`, `Collectable`, `GameplayCamera`, `GameplayUI`, `GrindLine`, `GrindLineAnimate`, `GroundDetection`, `MissileEnemy`, `MoveAlongHandler`, `MovementMotor`, `NPC`, `OptionsMenuVideoTab`, `Phone/MusicPlayerVisualizer`, `Pickup`, `Player`, `PoliceCaptainSniper`, `SniperCop`, `StageChunk`, `Statusbar`, `StreetLife`, `StreetLifeBehaviour`, `StreetLifeCluster`, `TransformMoveAlongHandler`, `UIManager`, `VideoSettings`, `VideoSettingsManager`, `WantedManager`, `WorldHandler` |
-| `08-rewired.patch` | 2 | `Rewired/InputManager`, `Rewired/Utils/ExternalTools` |
+| `07-frame-pacing.patch` | 45 | `Boostpack`, `AudioManager`, `BaseGroundDetection`, `BasicEnemy`, `BirdBehaviour`, `Bullet`, `Car`, `CarVisualAudio`, `CarsMoveHandler`, `Collectable`, `GameplayCamera`, `GameplayUI`, `GrindLine`, `GrindLineAnimate`, `GroundDetection`, `MissileEnemy`, `MoveAlongHandler`, `MovementMotor`, `NPC`, `OptionsMenuVideoTab`, `Phone/MusicPlayerVisualizer`, `Pickup`, `Player`, `PoliceCaptainSniper`, `SniperCop`, `StageChunk`, `Statusbar`, `StreetLife`, `StreetLifeBehaviour`, `StreetLifeCluster`, `TransformMoveAlongHandler`, `UIManager`, `VideoSettings`, `VideoSettingsManager`, `WantedManager`, `WorldHandler`, `BouncingBoxWidget`, `CuffMissileEnemy`, `EnemyNavmeshMovement`, `GrindAbility`, `Phone/AppBombEater`, `Phone/MusicPlayerStatusPanel`, `Phone/UnreadIndicator`, `ScoreEncounter`, `WallrunLineAbility` |
+| `08-rewired.patch` | 3 | `Rewired/InputManager`, `Rewired/Utils/ExternalTools`, `Rewired/Integration/UnityUI/RewiredStandaloneInputModule` |
 | `09-projectsettings.patch` | 9 | `AudioManager`, `GraphicsSettings` (deterministic Android edits only, preserving export GUIDs), `MemorySettings`, `Physics2DSettings`, `ProjectSettings`, `ProjectVersion.txt` (`2021.3.27f1`), `QualitySettings`, `TimeManager`, `UnityConnectSettings` |
 | `10-packages.patch` | 1 | `Packages/manifest.json` (`packages-lock.json` is regenerated by Unity) |
 | `11-corecollection.patch` | 1 | `Assets/MonoBehaviour/coreAssetBundleCollection.asset` (`common_game_shaders` first; `GameVersion.asset` is already `1.0.20385`) |
@@ -98,7 +98,7 @@ maintainer B's export if the AssetRipper version differs. Builders should:
 ## Historical reference — `1.0.19975` file list (73 files, superseded)
 
 This is the original Track A `1.0.19975` list, kept for historical context only.
-The shipped patchset targets **`1.0.20385`** and covers the **78** modified
+The shipped patchset targets **`1.0.20385`** and covers the **96** modified
 `Assembly-CSharp` files summarised in the patch table above; four files in this
 list (`DanceAbility.cs`, `GrindNode.cs`, `RotateObject.cs`, `VertAbility.cs`)
 are already up to date in `1.0.20385` and need no patch.
@@ -186,13 +186,13 @@ Paths are relative to `unity-project/Assets/Scripts/`.
 | Group | Files | Reason |
 |---|---|---|
 | **Platform seam** | `APlatform`, `Bootstrap`, `Core` | `CreatePlatformInstance()` returns `PlatformAndroid`; `Bootstrap` selects `AndroidAssets` + the setup screen; `Core` sets `targetFrameRate`, uses `StorageAndroid`, real save-flush deadline |
-| **Asset loading** | `Assets`, `AStorage`, `StageManager`, `SwitchStageInstruction`, `UnloadSceneInstruction`, `BaseModule` | Bundle-manifest enumeration, APK-bundled shader priority, diff-based stage retention, map re-application |
-| **Input** | `GameInput`, `InputSettings`, `SettingsData`, `RewiredStructUtility`, `RewiredControllerHandler`, `Rewired/InputManager`, `Rewired/Utils/ExternalTools`, `InputSelectionRowController`, `OptionsMenuInputTab`, `DanceAbility` | Android gamepad shim, Y-invert self-heal, D-pad bleed guards, split-axis persistence, Dance on D-pad Down, per-frame allocation removal |
+| **Asset loading** | `Assets`, `AStorage`, `StageManager`, `SwitchStageInstruction`, `UnloadSceneInstruction`, `BaseModule`, `AnimationAssetManager`, `CharacterLoader`, `GamePrefabLoader`, `MoveStyleLoader`, `SplashScreen` | Bundle-manifest enumeration, APK-bundled shader priority, diff-based stage retention, map re-application |
+| **Input** | `GameInput`, `InputSettings`, `SettingsData`, `RewiredStructUtility`, `RewiredControllerHandler`, `Rewired/InputManager`, `Rewired/Utils/ExternalTools`, `InputSelectionRowController`, `OptionsMenuInputTab`, `DanceAbility`, `GraffitiGame`, `OptionsMenu`, `PauseMenu`, `Rewired/Integration/UnityUI/RewiredStandaloneInputModule` | Android gamepad shim, Y-invert self-heal, D-pad bleed guards, split-axis persistence, Dance on D-pad Down, per-frame allocation removal |
 | **Rendering / lifecycle** | `AndroidLifecycle` consumers: `AmbientManager`, `CharacterVisual`, `PlayerPhoneCameras`, `SunFlareGPU`, `SunGlare`, `Explosive`, `ExplosionMaterialData`, `SkyboxRotate`, `RotateObject`, `MapPin`, `Mapcontroller` | Shader globals, `allowHDR`/PPv2 sweeps, phone RT release, sun-occlusion cadence, stage-light bias |
 | **Animation** | `DynamicBone`, `DynamicBoneCollider`, `CharacterVisual` | 120 Hz interpolation, collider world cache |
 | **Storage** | `AStorage`, `Core` | Atomic writes, `.bak` recovery, stream ownership, pause-flush |
 | **Localization** | `FodsDocumentLoader`, `TextMeshProGameTextLocalizer`, `TextMeshProButtonGlyphFormatter` | Readable-path resolution for `persistentDataPath/Languages/`, glyph labels |
-| **Frame pacing / CPU** | `GrindLine`, `GrindLineAnimate`, `GrindNode`, `AudioManager`, `Boostpack`, `Statusbar`, `Player`, `Pickup`, `Collectable`, `MovementMotor`, `GroundDetection`, `BaseGroundDetection`, `GameplayCamera`, `GameplayUI`, `UIManager`, `VideoSettings`, `VideoSettingsManager`, `OptionsMenuVideoTab`, `Phone/MusicPlayerVisualizer`, `StreetLife*`, `Car*`, `CarsMoveHandler`, `TransformMoveAlongHandler`, `MoveAlongHandler`, `NPC`, `BasicEnemy`, `WantedManager`, `BirdBehaviour`, `PoliceCaptainSniper`, `SniperCop`, `MissileEnemy`, `Bullet`, `VertAbility`, `WorldHandler` | Zero-allocation hot paths, distance budgets, culling, LOD crossfade, bug fixes |
+| **Frame pacing / CPU** | `GrindLine`, `GrindLineAnimate`, `GrindNode`, `AudioManager`, `Boostpack`, `Statusbar`, `Player`, `Pickup`, `Collectable`, `MovementMotor`, `GroundDetection`, `BaseGroundDetection`, `GameplayCamera`, `GameplayUI`, `UIManager`, `VideoSettings`, `VideoSettingsManager`, `OptionsMenuVideoTab`, `Phone/MusicPlayerVisualizer`, `StreetLife*`, `Car*`, `CarsMoveHandler`, `TransformMoveAlongHandler`, `MoveAlongHandler`, `NPC`, `BasicEnemy`, `WantedManager`, `BirdBehaviour`, `PoliceCaptainSniper`, `SniperCop`, `MissileEnemy`, `Bullet`, `VertAbility`, `WorldHandler`, `BouncingBoxWidget`, `CuffMissileEnemy`, `EnemyNavmeshMovement`, `GrindAbility`, `Phone/AppBombEater`, `Phone/MusicPlayerStatusPanel`, `Phone/UnreadIndicator`, `ScoreEncounter`, `WallrunLineAbility` | Zero-allocation hot paths, distance budgets, culling, LOD crossfade, bug fixes |
 
 ---
 
@@ -308,11 +308,22 @@ third fresh export.
 
 ## Remaining work
 
+### ☑ v1.1.0 patchset refresh — DONE (2026-12-16)
+
+- [x] Refresh **20** already-patched files (`Core`, `GameInput`, `CharacterVisual`,
+      `Mapcontroller`, 14 frame-pacing files, `ProjectSettings.asset`,
+      `QualitySettings.asset`) and add **18** new `Assembly-CSharp` files across
+      `02-input`, `03-asset-loading`, `07-frame-pacing` and `08-rewired`
+      (89 → **107 files**, `TOTAL_PATCHES=11` unchanged).
+- [x] Regenerate all 11 patches against a fresh `1.0.20385` export;
+      `git apply --check` 11/11 zero fuzz; Unity `2021.3.27f1` Android
+      compile **0 `error CS` / 0 `Shader error`**.
+
 ### ☑ Patchset generation — DONE (2026-12-14)
 
 - [x] Produce a fresh AssetRipper 2.0.0 export of GOG **`1.0.20385`**.
 - [x] Snapshot it as the pristine baseline before any overlay.
-- [x] Emit unified diffs for the **78** `Assembly-CSharp` files into
+- [x] Emit unified diffs for the **96** `Assembly-CSharp` files into
       `patches/01-…08-*.patch`.
 - [x] Emit `09-projectsettings.patch`, `10-packages.patch`,
       `11-corecollection.patch`.
@@ -347,12 +358,12 @@ Then rebind GUIDs (`Assets → Reimport All`) and continue with
 ## File count checksum
 
 ```text
-Assembly-CSharp files modified : 78  (69 ported + 9 Patch 3 GOG Galaxy guards)
+Assembly-CSharp files modified : 96  (87 ported + 9 Patch 3 GOG Galaxy guards)
 ProjectSettings files modified :  9
 Packages files modified        :  1  (manifest.json)
 MonoBehaviour assets modified  :  1  (coreAssetBundleCollection.asset)
                                 ──
-                        total  : 89 files across 11 patch files (TOTAL_PATCHES=11)
+                        total  : 107 files across 11 patch files (TOTAL_PATCHES=11)
 ```
 
 If you ever add or remove a modified file, update **both** this manifest and the

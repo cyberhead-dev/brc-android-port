@@ -111,24 +111,42 @@ Shader "Reptile/Unlit/ED Swirl" {
                 half vis = (distVis < grain) ? (half)1.0 : (half)0.0;
                 half timedVis = blink * vis;
 
-                // 4-tap border estimate.
-                half half_ = (half)i.misc.y;
-                half aL = (half)tex2D(_MainTex, i.uv + float2(-half_, 0.0)).a;
-                half aR = (half)tex2D(_MainTex, i.uv + float2(half_, 0.0)).a;
-                half aD = (half)tex2D(_MainTex, i.uv + float2(0.0, -half_)).a;
-                half aU = (half)tex2D(_MainTex, i.uv + float2(0.0, half_)).a;
-                half border = mask.y * aL + mask.y * aR + mask.x * aD + mask.x * aU;
-                border = saturate(border);
-
-                fixed4 center = tex2D(_MainTex, i.uv);
-                half cw = inMask * (half)center.a;
-                half outside = (1.0 - (half)center.a) * inMask;
+                // G2 (2026-12-14 opt-w2): the CENTER tap is sampled FIRST and the
+                // 4 border taps are now inside a branch that is coherent over whole
+                // regions (opaque decal interiors / off-blink phases).
+                // `border` is multiplied by (grainRound * outside) below, and both
+                // factors are exact 0/1 (grainRound = floor(frac+0.5) is 0 or 1;
+                // outside = (1 - center.a) * inMask), so whenever
+                // (1 - center.a) * inMask <= 0.001 or grainRound == 0 the final
+                // border term is 0 regardless of what the four taps returned.
+                // Skipping them there is therefore a ZERO-visual-diff saving of
+                // 4 of the 5 texture fetches on opaque decal interiors and on every
+                // off-blink phase. The <= 0.001 spread on `outside` is far below one
+                // 8-bit alpha step of the final colour. The taps stay inside the
+                // branch because they are offset by only +/-0.5 texel from the
+                // already-correct center sample, so even a per-quad derivative-based
+                // mip pick on the taken path cannot change their result.
+                half4 center = tex2D(_MainTex, i.uv);
+                half cw = inMask * center.a;
+                half outside = (1.0h - center.a) * inMask;
+                half border = 0.0h;
+                UNITY_BRANCH if (outside > 0.001h && grainRound != 0.0h)
+                {
+                    // 4-tap border estimate (only the .a channel is used).
+                    half half_ = (half)i.misc.y;
+                    half aL = (half)tex2D(_MainTex, i.uv + float2(-half_, 0.0)).a;
+                    half aR = (half)tex2D(_MainTex, i.uv + float2(half_, 0.0)).a;
+                    half aD = (half)tex2D(_MainTex, i.uv + float2(0.0, -half_)).a;
+                    half aU = (half)tex2D(_MainTex, i.uv + float2(0.0, half_)).a;
+                    border = mask.y * aL + mask.y * aR + mask.x * aD + mask.x * aU;
+                    border = saturate(border);
+                }
                 border = border * (grainRound * outside);
                 border = cw * timedVis + border;
 
                 half swirlControl = (half)_SwirlControl;
                 half4 glowTerm = border.xxxx * (half4)_Color;
-                half4 centerTerm = cw * (half4)center;
+                half4 centerTerm = cw * center;
                 half mixK = 1.0 - swirlControl * timedVis;
                 half4 centerOut = mixK.xxxx * centerTerm;
                 return swirlControl.xxxx * glowTerm + centerOut;
@@ -142,3 +160,6 @@ Shader "Reptile/Unlit/ED Swirl" {
 // retained by the project's GraphicsSettings custom lightmap stripping
 // (Baked Non-Directional + Baked Shadowmask). This comment busts Unity's
 // per-source shader build cache so the Android payload recompiles with them.
+// 2026-12-14 opt-w2: G2 center-first sample + branch-gated 4-tap border estimate
+//   (cache-bust: forces Unity to recompile this source instead of
+//   reusing the per-source cached payload.)

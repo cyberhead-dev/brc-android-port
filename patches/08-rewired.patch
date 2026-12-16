@@ -1,5 +1,5 @@
 diff --git a/Assets/Scripts/Assembly-CSharp/Rewired/InputManager.cs b/Assets/Scripts/Assembly-CSharp/Rewired/InputManager.cs
-index 100be94dd..cf071b21c 100644
+index 100be94..cf071b2 100644
 --- a/Assets/Scripts/Assembly-CSharp/Rewired/InputManager.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Rewired/InputManager.cs
 @@ -40,9 +40,17 @@ namespace Rewired
@@ -21,8 +21,107 @@ index 100be94dd..cf071b21c 100644
  		}
  
  		protected override void CheckRecompile()
+diff --git a/Assets/Scripts/Assembly-CSharp/Rewired/Integration/UnityUI/RewiredStandaloneInputModule.cs b/Assets/Scripts/Assembly-CSharp/Rewired/Integration/UnityUI/RewiredStandaloneInputModule.cs
+index 98e5de2..7a4ce6a 100644
+--- a/Assets/Scripts/Assembly-CSharp/Rewired/Integration/UnityUI/RewiredStandaloneInputModule.cs
++++ b/Assets/Scripts/Assembly-CSharp/Rewired/Integration/UnityUI/RewiredStandaloneInputModule.cs
+@@ -645,8 +645,10 @@ namespace Rewired.Integration.UnityUI
+ 				flag |= DidAnyMouseMove();
+ 				flag |= GetMouseButtonDownOnAnyMouse(0);
+ 			}
+-			if (isTouchAllowed)
++			if (isTouchAllowed && base.defaultTouchInputSource.touchCount > 0)
+ 			{
++				// TOUCH-1: no touches means no touch candidates. Reading
++				// touchCount once keeps the loop off a no-touch frame entirely.
+ 				for (int j = 0; j < base.defaultTouchInputSource.touchCount; j++)
+ 				{
+ 					Touch touch = base.defaultTouchInputSource.GetTouch(j);
+@@ -706,11 +708,44 @@ namespace Rewired.Integration.UnityUI
+ 			{
+ 				return false;
+ 			}
+-			for (int i = 0; i < base.defaultTouchInputSource.touchCount; i++)
++			int touchCount = base.defaultTouchInputSource.touchCount;
++#if UNITY_ANDROID
++			// TOUCH-1 (Android player only): a finger that began on a
++			// full-screen touch widget (virtual stick / camera pad) or anywhere
++			// else does NOT need a fresh uGUI raycast on every Moved/Stationary
++			// frame. `pointerCurrentRaycast` from TouchPhase.Began is still the
++			// object the gesture belongs to, so reusing it removes one
++			// GraphicRaycaster pass per finger per frame during all gameplay —
++			// while leaving every menu/modal on the exact stock code path, where
++			// hover/enter/exit and click targets genuinely move under the finger.
++			bool preciseUiRaycast = IsAndroidPreciseUiRaycastRequired();
++#endif
++			for (int i = 0; i < touchCount; i++)
+ 			{
+ 				Touch touch = base.defaultTouchInputSource.GetTouch(i);
+ 				if (touch.type != TouchType.Indirect)
+ 				{
++#if UNITY_ANDROID
++					if (!preciseUiRaycast
++						&& (touch.phase == TouchPhase.Moved || touch.phase == TouchPhase.Stationary))
++					{
++						PlayerPointerEventData cachedPointer = GetLastPointerEventData(0, 0, touch.fingerId, false, PointerEventType.Touch);
++						if (cachedPointer != null)
++						{
++							// Position/delta/click-eligibility only; the cached
++							// pointer keeps the raycast captured on Began.
++							cachedPointer.delta = touch.position - cachedPointer.position;
++							cachedPointer.position = touch.position;
++							if (!cachedPointer.dragging)
++							{
++								cachedPointer.eligibleForClick = true;
++							}
++							ProcessMove(cachedPointer);
++							ProcessDrag(cachedPointer);
++							continue;
++						}
++					}
++#endif
+ 					PlayerPointerEventData touchPointerEventData = GetTouchPointerEventData(0, 0, touch, out var pressed, out var released);
+ 					ProcessTouchPress(touchPointerEventData, pressed, released);
+ 					if (!released)
+@@ -724,8 +759,35 @@ namespace Rewired.Integration.UnityUI
+ 					}
+ 				}
+ 			}
+-			return base.defaultTouchInputSource.touchCount > 0;
++			return touchCount > 0;
++		}
++
++#if UNITY_ANDROID
++		/// <summary>
++		/// TOUCH-1: true when the stock per-frame touch raycast must run because a
++		/// native game menu (or the Android touch-settings modal) is on screen.
++		/// Only Android players take the cached-raycast fast path; every other
++		/// platform keeps the untouched code path.
++		/// </summary>
++		private static bool IsAndroidPreciseUiRaycastRequired()
++		{
++			if (Reptile.AndroidPort.AndroidTouchOptionsUi.IsModalOpen)
++			{
++				return true;
++			}
++			Reptile.Core core = Reptile.Core.Instance;
++			if (core == null)
++			{
++				return false;
++			}
++			Reptile.UIManager ui = core.UIManager;
++			if (ui == null || !ui.IsInitialized)
++			{
++				return false;
++			}
++			return ui.IsShowingAnyMenu;
+ 		}
++#endif
+ 
+ 		private void ProcessTouchPress(PointerEventData pointerEvent, bool pressed, bool released)
+ 		{
 diff --git a/Assets/Scripts/Assembly-CSharp/Rewired/Utils/ExternalTools.cs b/Assets/Scripts/Assembly-CSharp/Rewired/Utils/ExternalTools.cs
-index ea7ac578b..aa692f378 100644
+index ea7ac57..aa692f3 100644
 --- a/Assets/Scripts/Assembly-CSharp/Rewired/Utils/ExternalTools.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Rewired/Utils/ExternalTools.cs
 @@ -2,9 +2,18 @@ using System;

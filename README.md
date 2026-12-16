@@ -37,7 +37,7 @@ This project supplies the missing pieces — and *only* the missing pieces:
 
 | Piece | Where it lives | What it is |
 |---|---|---|
-| **Android player layer** | `unity/Assets/Scripts/AndroidPort/` | 24 C# files that adapt the game to Android: asset loading, storage, input, lifecycle, SAF import, save backup/restore UI, setup UI |
+| **Android player layer** | `unity/Assets/Scripts/AndroidPort/` | 29 C# files that adapt the game to Android: asset loading, storage, input, touch controls, lifecycle, SAF import, save backup/restore UI, setup UI |
 | **Editor build tooling** | `unity/Assets/Editor/AndroidPort/` | 15 C# files that configure the Android target, rebuild the 86 bundles, and build the APK |
 | **Rootless asset importer** | `unity/AndroidJava/` | 3 pure-framework Android Java classes implementing the Storage Access Framework import and save backup/restore |
 | **Re-authored shaders** | `unity/Assets/AssetBundles/common_game_shaders/Shader/` | **48 clean-room GLES3/Vulkan shaders** (42 game + 6 third-party interface) |
@@ -77,16 +77,16 @@ CAB identities and the shader ABI before touching anything.
 
 ### 1. Download from [Releases](../../releases)
 
-Grab **`brc-android-v1.0.0.apk`** plus **one** converter zip for your PC:
+Grab **`brc-android-v1.1.0.apk`** plus **one** converter zip for your PC:
 
 | Artifact | Size | Python needed? | What it is |
 |---|---:|:---:|---|
-| **`brc-android-v1.0.0.apk`** | ~27.9 MiB | — | Thin ARM64 player — **no game data inside** |
-| **`brc-android-convert-1.2.0-win64.zip`** *(recommended for Windows)* | ~42 MiB | **No** | Self-contained Windows executable + bundled donor pack — just unzip and run |
-| **`brc-android-convert-1.2.0-linux-x86_64.zip`** *(recommended for Linux)* | ~42 MiB | **No** | Self-contained Linux x86_64 executable + bundled donor pack — just unzip and run |
-| **`brc-android-convert-1.2.0-macos-arm64.zip`** / **`macos-x86_64.zip`** | ~42 MiB | **No** | Self-contained macOS executable + bundled donor pack — just unzip and run |
+| **`brc-android-v1.1.0.apk`** | ~27.8 MiB | — | Thin ARM64 player (`versionCode 2`) — **no game data inside** |
+| **`brc-android-convert-1.2.0-win64.zip`** *(recommended for Windows)* | ~27 MiB | **No** | Self-contained Windows executable + bundled donor pack — just unzip and run |
+| **`brc-android-convert-1.2.0-linux-x86_64.zip`** *(recommended for Linux)* | ~51 MiB | **No** | Self-contained Linux x86_64 executable + bundled donor pack — just unzip and run |
+| **`brc-android-convert-1.2.0-macos-x86_64.zip`** | ~33 MiB | **No** | Self-contained macOS x86_64 executable + bundled donor pack — just unzip and run (also runs on Apple Silicon via Rosetta 2) |
 | `brc-android-convert-1.2.0.zip` *(Python source fallback)* | ~5.4 MiB | **Yes (3.11+)** | Cross-platform Python source + `run-converter.sh`/`.bat` launchers + donor pack (downloads 5 deps into a local `.venv` on first run; useful for other architectures like ARM Linux or inspecting the source) |
-| `brc-android-donor-pack.zip` *(optional)* | 5.28 MiB | — | Standalone engine-shader pack — **already bundled inside all converter zips above**, so you don't need to download it separately |
+| `brc-android-donor-pack.zip` *(optional)* | 5.27 MiB | — | Standalone engine-shader pack — **already bundled inside all converter zips above**, so you don't need to download it separately |
 | `SHA256SUMS.txt` | — | — | Checksums to verify your downloads |
 
 ```bash
@@ -95,7 +95,12 @@ certutil -hashfile <file> SHA256                  # Windows
 ```
 
 > Any file whose name contains `DEBUG-STAGING-DO-NOT-PUBLISH` is an internal
-> staging build, not a release. Only install `brc-android-v1.0.0.apk`.
+> staging build, not a release. Only install `brc-android-v1.1.0.apk`.
+>
+> **Upgrading from v1.0.0?** Install `brc-android-v1.1.0.apk` directly over it —
+> all saves and all 85 imported bundles are preserved with **zero re-conversion
+> or re-import** (`common_game_shaders` updates automatically from inside the
+> APK).
 
 ### 2. Convert your GOG copy on your PC
 
@@ -215,23 +220,25 @@ GOG install  ──AssetRipper──▶  unity-project/  ──overlay unity/─
 ### Current status of the Track B patchset
 
 Transparently: the clean-room trees under `unity/`, the 11-patch Track B patchset
-(`patches/*.patch` against GOG `1.0.20385`, 89 files, verified zero-fuzz
-`git apply --check` and clean Unity `2021.3.27f1` Android compile),
-`./build-from-gog.sh` (backed by `scripts/build-from-gog.sh`), the converter,
-and all documentation are **complete and audited**. Three release-side steps
-remain tracked in `RELEASE_CHECKLIST.md`:
+(`patches/*.patch` against GOG `1.0.20385`, **107 files** — 96 `Assembly-CSharp`
++ 9 `ProjectSettings` + `Packages/manifest.json` +
+`coreAssetBundleCollection.asset` — refreshed for v1.1.0 and verified zero-fuzz
+via `./build-from-gog.sh --compile-only` and clean Unity `2021.3.27f1` Android
+compile), `./build-from-gog.sh` (backed by
+`scripts/build-from-gog.sh`), the converter, and all documentation are
+**complete and audited** (29/29 clean-room checks). The remaining release-side
+steps are tracked in `RELEASE_CHECKLIST.md`:
 
-1. **`D4-01` release keystore signing** — the release lane is implemented
-   (`BuildAndroidApk.BuildReleaseApk` + `scripts/generate-release-keystore.sh`);
-   the maintainer's permanent key and the release-signed artifact are still
-   pending. A permanent release key is required so future upgrades keep your
-   save data.
+1. **Sign & publish the v1.1.0 APK** — run `./scripts/build-release-apk.sh`
+   interactively with the maintainer's permanent release key (same key as
+   v1.0.0, `CN=BRC Android Release`), test the in-place upgrade over v1.0.0,
+   then push this repository and publish GitHub Release `v1.1.0`.
 2. **`D4-02` clean-install QA** — full uninstall → signed install → first-run
    setup → SAF import → all 8 stages → controller/haptics → save/relaunch on a
    genuinely clean device.
 3. **Frozen binary CI runs** — the Windows and macOS PyInstaller **onedir** zips
    are built by the `build-converter-binaries` GitHub Actions matrix
-   (`packaging/github-workflow.yml`); the Linux zip is already staged.
+   (`packaging/github-workflow.yml`); the refreshed Linux zip is already staged.
 
 ---
 
@@ -246,8 +253,23 @@ remain tracked in `RELEASE_CHECKLIST.md`:
   `unity_ShadowMask` support, graffiti swirl/marker effects, dissolve,
   water/Osaka atmosphere, panoramic skyboxes, minimap, lens flare.
 - **`Hidden/BRC-ScreenSpaceShadows`** — an original Built-in RP screen-space
-  shadow implementation with widened 5×5 tent PCF, tuned cascade splits and a
+  shadow collector with cascade-adaptive 9/5-tap quincunx PCF, 0-tap
+  quad-derivative depth normals with silhouette fallback, 4-step contact
+  shadows with an already-shadowed early-out, backface shadow-fetch skip, and a
   dual GLES3/Vulkan program set.
+- **Shadow & Illumination V2** — dynamic character illumination
+  (`Reptile/Ambient Character`) and a vertex-normal backface terminator across
+  the 6 `Reptile/Ambient Environment*` shaders eliminate the truck dot-lattice
+  and booth flicker; Ultra keeps full `4096 / 4-cascade / 50 m / 8× MSAA`
+  quality while tiny-prop and crowd shadow pruning trims GPU cost.
+- **On-screen touch controls + direct-touch Graffiti** — a customizable overlay
+  (`TOUCH OVERLAY: AUTO / ALWAYS ON / OFF`, `WITH CONTROLLER: DISABLE TOUCH /
+  ALLOW TOUCH`, opacity, size, look sensitivity) under **Options → Game → Touch
+  Controls** alongside Save Backup/Restore; drag directly across spray nodes like
+  PC mouse movement, even when the touch overlay is off or a controller is
+  connected.
+- **Split Frame Rate setting** — **Frame Rate** (`60 FPS` / display max) is its
+  own row in **Options → Video**, separate from **Resolution**.
 - **`DynamicBone` 120 Hz interpolation** — the stock 60 Hz Verlet solver is left
   bit-identical while zero-allocation per-particle render interpolation removes
   the choppiness on 120 Hz panels.
@@ -255,8 +277,11 @@ remain tracked in `RELEASE_CHECKLIST.md`:
   legacy-`Input` fallback cover unknown controllers, D-pad phone navigation,
   L3-walk, remap persistence and analog-trigger slide.
 - **Thin-APK asset loading** — `common_game_shaders` is loaded straight out of
-  the APK (stored uncompressed, ABI `56aec816bd002be3`) and wins over any stale
-  on-device copy.
+  the APK (stored uncompressed, ABI `855d139bfe5014e3`; v1.0.0's
+  `56aec816bd002be3` remains accepted) and wins over any stale on-device copy.
+- **Zero-reimport in-place upgrade** — `versionCode 2` plus the backward-compatible
+  shader ABI means installing `brc-android-v1.1.0.apk` over v1.0.0 keeps all
+  saves and all 85 imported bundles with no asset re-conversion or re-import.
 - **Atomic saves** — `StorageAndroid` writes temp-file-then-replace with `.bak`
   recovery, so a killed process never corrupts a save.
 - **Zero-permission SAF importer** — `BrcSafImporter.java` +
@@ -268,9 +293,10 @@ remain tracked in `RELEASE_CHECKLIST.md`:
 
 - Rewrites shaders, transcodes textures and retunes audio headers **without the
   Unity Editor** and **without modifying your GOG install**.
-- **5.28 MiB self-contained donor pack** replaces the old 1.09 GiB donor
+- **5.27 MiB self-contained donor pack** replaces the old 1.09 GiB donor
   directory; auto-discovered next to the package, in the working directory, or
-  in this repository's `release/github-release/`.
+  in this repository's `release/github-release/`. Refreshed for v1.1.0
+  (`5,529,863 B`, `abi 855d139bfe5014e3`).
 - **ASTC** transcoding (4×4 for graffiti/UI/normals, 6×6 for world textures,
   lossless `RGBA32` for tiny LUTs) with rebuilt mip chains.
 - `_BRC_EMISSION` keyword sync, GPU-instancing allowlist, and **safe
@@ -289,7 +315,7 @@ remain tracked in `RELEASE_CHECKLIST.md`:
 ├── build-from-gog.sh                         # ONE-command from-source build (APK + data + zip)
 ├── unity/                                    # clean-room Unity overlay
 │   ├── Assets/
-│   │   ├── Scripts/AndroidPort/              # 24 C# runtime files (+ .meta)
+│   │   ├── Scripts/AndroidPort/              # 29 C# runtime files (+ .meta)
 │   │   ├── Editor/AndroidPort/               # 15 C# Editor files (+ .meta)
 │   │   ├── Resources/AndroidPort/            # bundle + language manifests
 │   │   ├── AssetBundles/common_game_shaders/ # 48 shaders + variant collection
@@ -298,7 +324,7 @@ remain tracked in `RELEASE_CHECKLIST.md`:
 │   └── AndroidJava/                          # BrcSafImporter / BrcSafPickerActivity
 ├── tools/brc-android-convert/                # Unity-free GOG → Android converter
 ├── scripts/                                  # 5 public scripts + README.md (manual workflow)
-├── patches/                                  # Track B patchset (11 patches, 89 files)
+├── patches/                                  # Track B patchset (11 patches, 107 files)
 │   └── README.md
 ├── docs/
 │   ├── INSTALL.md                            # end-user installation guide

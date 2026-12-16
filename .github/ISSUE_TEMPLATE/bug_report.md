@@ -30,7 +30,7 @@ assignees: ''
 | Display refresh rate | 60 Hz / 120 Hz |
 | Quality preset | Low / Medium / High / Ultra / Custom |
 | 120 FPS toggle | on / off |
-| APK version | e.g. `1.0.0` |
+| APK version | e.g. `1.1.0` |
 | Converter version | e.g. `1.2.0` |
 | GOG source build | `1.0.19975` / `1.0.20385` |
 

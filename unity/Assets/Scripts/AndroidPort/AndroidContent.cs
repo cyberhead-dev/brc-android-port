@@ -65,7 +65,41 @@ namespace Reptile.AndroidPort
 		/// <c>shaderAbiVersion</c>), so a re-authored shader bundle invalidates
 		/// every externally converted data bundle.
 		/// </summary>
-		public const string ExpectedShaderAbiVersion = "56aec816bd002be3";
+		public const string ExpectedShaderAbiVersion = "855d139bfe5014e3";
+
+		/// <summary>
+		/// Shader ABI versions accepted by <see cref="IsCompatibleShaderAbiVersion"/>.
+		/// v1.0.0 (<c>56aec816bd002be3</c>) and v1.1.0 (<c>855d139bfe5014e3</c>)
+		/// share the exact same <c>CAB-88024da13c3242020d4bf107aaa3942e</c> shader
+		/// bundle name, all 48 canonical shader PathIDs and identical 85 external
+		/// data bundles, so v1.0.0 users upgrade to v1.1.0 in place with zero asset
+		/// re-conversion or re-import.
+		/// </summary>
+		private static readonly string[] CompatibleShaderAbiVersions = new string[]
+		{
+			ExpectedShaderAbiVersion,
+			"56aec816bd002be3"
+		};
+
+		/// <summary>
+		/// True when <paramref name="foundAbi"/> matches any accepted shader ABI
+		/// version (case-insensitive). See <see cref="CompatibleShaderAbiVersions"/>.
+		/// </summary>
+		public static bool IsCompatibleShaderAbiVersion(string foundAbi)
+		{
+			if (string.IsNullOrEmpty(foundAbi))
+			{
+				return false;
+			}
+			for (int i = 0; i < CompatibleShaderAbiVersions.Length; i++)
+			{
+				if (string.Equals(foundAbi, CompatibleShaderAbiVersions[i], StringComparison.OrdinalIgnoreCase))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
 
 		/// <summary>
 		/// D1-03 dev escape hatch. When this file exists in
@@ -120,6 +154,20 @@ namespace Reptile.AndroidPort
 
 		/// <summary>Cached lines of <c>Resources/AndroidPort/languages_manifest</c>.</summary>
 		private static string[] s_cachedManifestLanguageNames;
+
+		/// <summary>
+		/// BOOT-1 — cached listing of <see cref="PersistentBundlesDir"/>. The boot
+		/// path used to call <c>Directory.GetFiles</c> on that directory twice in
+		/// one registry build (<see cref="GetShippedBundleNames"/> and the Android
+		/// bundle registry). On Android the directory lives on FUSE-backed external
+		/// storage, so each enumeration is a real syscall round trip per entry for
+		/// 86 bundles. One cache, invalidated whenever the directory can have
+		/// changed (SAF import / setup completion), removes the duplicate walk.
+		/// </summary>
+		private static string[] s_cachedPersistentBundleFiles;
+
+		/// <summary>Shared empty result so a missing directory never allocates.</summary>
+		private static readonly string[] EmptyBundleFileList = new string[0];
 
 #if UNITY_ANDROID
 		/// <summary>
@@ -445,6 +493,39 @@ namespace Reptile.AndroidPort
 		}
 
 		/// <summary>
+		/// BOOT-1 — one cached <c>Directory.GetFiles</c> for
+		/// <see cref="PersistentBundlesDir"/>, shared by every registry rebuild in
+		/// this process. Callers must not mutate the returned array.
+		/// </summary>
+		public static string[] GetPersistentBundleFiles()
+		{
+			if (s_cachedPersistentBundleFiles == null)
+			{
+				try
+				{
+					s_cachedPersistentBundleFiles = Directory.Exists(PersistentBundlesDir)
+						? Directory.GetFiles(PersistentBundlesDir)
+						: EmptyBundleFileList;
+				}
+				catch (Exception)
+				{
+					s_cachedPersistentBundleFiles = EmptyBundleFileList;
+				}
+			}
+			return s_cachedPersistentBundleFiles;
+		}
+
+		/// <summary>
+		/// BOOT-1 — drop the cached <see cref="PersistentBundlesDir"/> listing.
+		/// MUST be called after anything writes bundles into that directory (SAF
+		/// import, setup screen, dev push while the app runs).
+		/// </summary>
+		public static void InvalidatePersistentBundleFiles()
+		{
+			s_cachedPersistentBundleFiles = null;
+		}
+
+		/// <summary>
 		/// Bundle names shipped inside the APK, from the <c>Resources/AndroidPort</c>
 		/// manifest (directory enumeration is impossible inside a compressed APK).
 		/// The dev-override directory is unioned in when present.
@@ -461,17 +542,15 @@ namespace Reptile.AndroidPort
 					names.Add(name);
 				}
 			}
-			if (Directory.Exists(PersistentBundlesDir))
+			// BOOT-1: cached listing (see GetPersistentBundleFiles).
+			string[] devFiles = GetPersistentBundleFiles();
+			for (int i = 0; i < devFiles.Length; i++)
 			{
-				string[] devFiles = Directory.GetFiles(PersistentBundlesDir);
-				for (int i = 0; i < devFiles.Length; i++)
+				if (IsIgnoredBundleFile(devFiles[i]))
 				{
-					if (IsIgnoredBundleFile(devFiles[i]))
-					{
-						continue;
-					}
-					names.Add(Path.GetFileNameWithoutExtension(devFiles[i]));
+					continue;
 				}
+				names.Add(Path.GetFileNameWithoutExtension(devFiles[i]));
 			}
 			return names;
 		}
@@ -681,7 +760,7 @@ namespace Reptile.AndroidPort
 					status.FoundShaderAbiVersion = header.shaderAbiVersion ?? string.Empty;
 					status.VersionBundleCountMismatch = header.bundleCount != ExpectedBundleCount;
 					status.ShaderAbiMismatch = !string.IsNullOrEmpty(status.FoundShaderAbiVersion)
-						&& !string.Equals(status.FoundShaderAbiVersion, ExpectedShaderAbiVersion, StringComparison.OrdinalIgnoreCase);
+						&& !IsCompatibleShaderAbiVersion(status.FoundShaderAbiVersion);
 				}
 				catch (Exception exception)
 				{
@@ -699,7 +778,13 @@ namespace Reptile.AndroidPort
 		}
 
 #if UNITY_ANDROID && !UNITY_EDITOR
-		/// <summary>0 = unknown, 1 = present, 2 = absent.</summary>
+		/// <summary>
+		/// BOOT-1 cache: 0 = unknown, 1 = present, 2 = absent. The APK zip is
+		/// opened at most ONCE per process — <see cref="CheckExternalAssetsStatus"/>
+		/// is re-run by the first-run setup screen while the user imports files,
+		/// and re-reading the central directory of a 27 MB APK on every pass would
+		/// be pure I/O.
+		/// </summary>
 		private static int s_apkShaderBundleState;
 
 		private static bool s_apkShaderProbeWarningLogged;
@@ -1036,6 +1121,10 @@ namespace Reptile.AndroidPort
 				if (!Directory.Exists(PersistentBundlesDir))
 				{
 					Directory.CreateDirectory(PersistentBundlesDir);
+					// BOOT-1: the cache may have captured "directory absent" before
+					// this create; a new (empty) directory must be enumerated next
+					// time rather than serving that stale empty result forever.
+					InvalidatePersistentBundleFiles();
 				}
 				if (!Directory.Exists(persistentLanguagesDir))
 				{

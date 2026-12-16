@@ -1,5 +1,42 @@
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/AnimationAssetManager.cs b/Assets/Scripts/Assembly-CSharp/Reptile/AnimationAssetManager.cs
+index e0f6dcb..7c30b13 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/AnimationAssetManager.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/AnimationAssetManager.cs
+@@ -189,6 +189,24 @@ namespace Reptile
+ 			if (assetsToLoadData.loadCharacters)
+ 			{
+ 				AllocateAnimationAssets();
++#if UNITY_ANDROID
++				// LOAD-1 (Android): start all four animation-info reads, then
++				// decode them in the original type order. Everything written
++				// (animationInfos[i] + the per-type bone textures) is identical.
++				AssetBundleRequest[] textAssetRequests = new AssetBundleRequest[4];
++				for (int typeIndex = 1; typeIndex < 5; typeIndex++)
++				{
++					AnimationInstanceType animationInstanceType = (AnimationInstanceType)typeIndex;
++					textAssetRequests[typeIndex - 1] = assets.LoadAssetFromBundleASync<TextAsset>("characters", animationInstanceType.ToString());
++				}
++				for (int typeIndex = 1; typeIndex < 5; typeIndex++)
++				{
++					AssetBundleRequest textAssetRequest = textAssetRequests[typeIndex - 1];
++					yield return textAssetRequest;
++					TextAsset textAsset = textAssetRequest.asset as TextAsset;
++					animationInfos[typeIndex] = ReadOutAnimationInfo(textAsset, typeIndex);
++				}
++#else
+ 				for (int typeIndex = 1; typeIndex < 5; typeIndex++)
+ 				{
+ 					AnimationInstanceType animationInstanceType = (AnimationInstanceType)typeIndex;
+@@ -198,6 +216,7 @@ namespace Reptile
+ 					TextAsset textAsset = textAssetRequest.asset as TextAsset;
+ 					animationInfos[typeIndex] = ReadOutAnimationInfo(textAsset, typeIndex);
+ 				}
++#endif
+ 			}
+ 		}
+ 
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/Assets.cs b/Assets/Scripts/Assembly-CSharp/Reptile/Assets.cs
-index 652324d4b..174145c22 100644
+index 652324d..174145c 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/Assets.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/Assets.cs
 @@ -44,7 +44,7 @@ namespace Reptile
@@ -240,7 +277,7 @@ index 652324d4b..174145c22 100644
  
  		public T LoadAssetFromBundle<T>(string bundleName, string assetName) where T : Object
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/BaseModule.cs b/Assets/Scripts/Assembly-CSharp/Reptile/BaseModule.cs
-index d6c7b2ef3..8f0af3fcd 100644
+index d6c7b2e..8f0af3f 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/BaseModule.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/BaseModule.cs
 @@ -280,6 +280,12 @@ namespace Reptile
@@ -289,8 +326,228 @@ index d6c7b2ef3..8f0af3fcd 100644
  			ASceneSetupInstruction sceneLoadInstruction = new LoadStageASyncInstruction(stage, setActiveAfterLoad: true, 0.5f);
  			StartSceneSetup(sceneLoadInstruction);
  		}
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/CharacterLoader.cs b/Assets/Scripts/Assembly-CSharp/Reptile/CharacterLoader.cs
+index d6ff219..c74b3d2 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/CharacterLoader.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/CharacterLoader.cs
+@@ -1,4 +1,7 @@
+ using System.Collections;
++#if UNITY_ANDROID
++using System.Collections.Generic;
++#endif
+ using UnityEngine;
+ 
+ namespace Reptile
+@@ -85,10 +88,45 @@ namespace Reptile
+ 
+ 		private IEnumerator LoadCharacterAssetsASync()
+ 		{
++#if UNITY_ANDROID
++			// LOAD-1 (Android): issue all 130 requests up front so Unity's async
++			// load queue works on them concurrently, then await them in exactly
++			// the order the one-at-a-time path used. Per character the FBX is
++			// still awaited (and stored) before its four outfit materials, and
++			// every slot/dictionary write is the same as before — only the
++			// yielding changed from "issue, wait, issue, wait" to "issue all,
++			// then wait each".
++			const int MaterialCount = 4;
++			List<AssetBundleRequest> requests = new List<AssetBundleRequest>(26 * (1 + MaterialCount));
++			for (int i = 0; i < 26; i++)
++			{
++				Characters characterToRequest = (Characters)i;
++				requests.Add(assets.LoadAssetFromBundleASync<GameObject>("characters", characterToRequest.ToString()));
++				for (int outfitIndex = 0; outfitIndex < MaterialCount; outfitIndex++)
++				{
++					requests.Add(assets.LoadAssetFromBundleASync<Material>("characters", characterToRequest.ToString() + CHARACTER_MATERIAL_AFFIX + outfitIndex));
++				}
++			}
++			int requestIndex = 0;
++			for (int i = 0; i < 26; i++)
++			{
++				Characters characterToLoad = (Characters)i;
++				AssetBundleRequest characterFbxAssetRequest = requests[requestIndex++];
++				yield return characterFbxAssetRequest;
++				AddCharacterFBX(characterToLoad, characterFbxAssetRequest.asset as GameObject);
++				for (int outfitIndex = 0; outfitIndex < MaterialCount; outfitIndex++)
++				{
++					AssetBundleRequest characterMaterialRequest = requests[requestIndex++];
++					yield return characterMaterialRequest;
++					AddCharacterMaterial(characterToLoad, outfitIndex, characterMaterialRequest.asset as Material);
++				}
++			}
++#else
+ 			for (int i = 0; i < 26; i++)
+ 			{
+ 				yield return LoadCharacterAssetsForASync((Characters)i);
+ 			}
++#endif
+ 		}
+ 
+ 		private IEnumerator LoadCharacterAssetsForASync(Characters characterToLoad)
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GamePrefabLoader.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GamePrefabLoader.cs
+index 72a65c4..746e156 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/GamePrefabLoader.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/GamePrefabLoader.cs
+@@ -85,10 +85,28 @@ namespace Reptile
+ 
+ 		private IEnumerator LoadPrefabsASync()
+ 		{
++#if UNITY_ANDROID
++			// LOAD-1 (Android): the four prefab requests are independent, so
++			// start them all before awaiting any. Each field is still assigned
++			// right after its own request completes, in the original order.
++			AssetBundleRequest worldHandlerPrefabRequest = assets.LoadAssetFromBundleASync<GameObject>("in_game_assets", "worldhandler");
++			AssetBundleRequest wantedManagerPrefabRequest = assets.LoadAssetFromBundleASync<GameObject>("in_game_assets", "wantedmanager");
++			AssetBundleRequest gameplayUIPrefabRequest = assets.LoadAssetFromBundleASync<GameObject>("in_game_assets", "gameplayui");
++			AssetBundleRequest mapControllerPrefabRequest = assets.LoadAssetFromBundleASync<GameObject>("in_game_assets", "mapcontroller");
++			yield return worldHandlerPrefabRequest;
++			worldHandlerPrefab = worldHandlerPrefabRequest.asset as GameObject;
++			yield return wantedManagerPrefabRequest;
++			wantedManagerPrefab = wantedManagerPrefabRequest.asset as GameObject;
++			yield return gameplayUIPrefabRequest;
++			gameplayUIPrefab = gameplayUIPrefabRequest.asset as GameObject;
++			yield return mapControllerPrefabRequest;
++			mapControllerPrefab = mapControllerPrefabRequest.asset as GameObject;
++#else
+ 			yield return LoadWorldHandlerPrefab();
+ 			yield return LoadWantedManagerPrefab();
+ 			yield return LoadGameplayUIPrefab();
+ 			yield return LoadMapControllerPrefab();
++#endif
+ 		}
+ 
+ 		private IEnumerator LoadWorldHandlerPrefab()
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/MoveStyleLoader.cs b/Assets/Scripts/Assembly-CSharp/Reptile/MoveStyleLoader.cs
+index 7d18db9..4bb7895 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/MoveStyleLoader.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/MoveStyleLoader.cs
+@@ -1,4 +1,7 @@
+ using System.Collections;
++#if UNITY_ANDROID
++using System.Collections.Generic;
++#endif
+ using UnityEngine;
+ 
+ namespace Reptile
+@@ -57,6 +60,34 @@ namespace Reptile
+ 
+ 		private IEnumerator LoadMoveStyleAssetsAsync()
+ 		{
++#if UNITY_ANDROID
++			// LOAD-1 (Android): same 50 texture requests, issued together and
++			// then awaited in the original (movestyle, skin) order. The per-
++			// movestyle `yield return null` frame break is kept so the loader
++			// still spreads the work over frames like the original loop did.
++			const int MoveStyleCount = 5;
++			const int SkinCount = 10;
++			List<AssetBundleRequest> requests = new List<AssetBundleRequest>(MoveStyleCount * SkinCount);
++			for (int moveStyleIndex = 0; moveStyleIndex < MoveStyleCount; moveStyleIndex++)
++			{
++				MoveStyle moveStyleToRequest = (MoveStyle)moveStyleIndex;
++				for (int skinIndex = 0; skinIndex < SkinCount; skinIndex++)
++				{
++					requests.Add(assets.LoadAssetFromBundleASync<Texture>("characters", moveStyleToRequest.ToString() + MOVESTYLE_AFFIX + skinIndex));
++				}
++			}
++			int requestIndex = 0;
++			for (int moveStyleIndex = 0; moveStyleIndex < MoveStyleCount; moveStyleIndex++)
++			{
++				for (int skinIndex = 0; skinIndex < SkinCount; skinIndex++)
++				{
++					AssetBundleRequest loadRequest = requests[requestIndex++];
++					yield return loadRequest;
++					loadedMoveStyleTextures[moveStyleIndex, skinIndex] = loadRequest.asset as Texture;
++				}
++				yield return null;
++			}
++#else
+ 			for (int moveStyleIndex = 0; moveStyleIndex < 5; moveStyleIndex++)
+ 			{
+ 				for (int skinIndex = 0; skinIndex < 10; skinIndex++)
+@@ -69,6 +100,7 @@ namespace Reptile
+ 				}
+ 				yield return null;
+ 			}
++#endif
+ 		}
+ 
+ 		private void UnloadMoveStyleAssets()
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/SplashScreen.cs b/Assets/Scripts/Assembly-CSharp/Reptile/SplashScreen.cs
+index 6c2fe58..4fe7ab1 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/SplashScreen.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/SplashScreen.cs
+@@ -71,8 +71,18 @@ namespace Reptile
+ 			6, 40
+ 		};
+ 
++		/// <summary>
++		/// True while the "Press any key" prompt is showing and accepting input.
++		/// Read by the Phase 5 Android touch overlay: a tap anywhere on the
++		/// title screen injects a virtual menuConfirm press, and
++		/// <see cref="Update"/> below polls <c>GameInput.GetButtonNew(2)</c> so a
++		/// touch-only user can get past the title screen without a gamepad.
++		/// </summary>
++		public static bool AnyKeyPromptVisible { get; private set; }
++
+ 		private void Awake()
+ 		{
++			AnyKeyPromptVisible = false;
+ 			if (Core.Instance == null)
+ 			{
+ 				Core.OnCoreInitialized += OnCoreInitialized;
+@@ -101,6 +111,7 @@ namespace Reptile
+ 
+ 		private void OnDestroy()
+ 		{
++			AnyKeyPromptVisible = false;
+ 			if (isCoreInitialized)
+ 			{
+ 				baseModule.OnUserLoginFinished -= OnUserLoginFinished;
+@@ -149,6 +160,7 @@ namespace Reptile
+ 			logoContainer.SetActive(value: false);
+ 			splashScreenContainer.SetActive(value: true);
+ 			introTextContainer.SetActive(value: true);
++			AnyKeyPromptVisible = true;
+ 			AddRewiredInputListener();
+ 		}
+ 
+@@ -183,6 +195,7 @@ namespace Reptile
+ 
+ 		private void ContinueToGame()
+ 		{
++			AnyKeyPromptVisible = false;
+ 			RemoveRewiredInputListener();
+ 			StartAnimation(splashScreenFadeOutAnimation, OnSplashScreenFadeOutEnded);
+ 		}
+@@ -202,6 +215,18 @@ namespace Reptile
+ 			{
+ 				UpdateDotTween();
+ 			}
++#if UNITY_ANDROID
++			// Touch-only title screen support (Phase 5): the touch overlay's
++			// "tap anywhere" injects a virtual menuConfirm (action 2) while
++			// AnyKeyPromptVisible is true. The existing Rewired input delegate
++			// above only sees physical pads/keys, so poll GameInput here too.
++			if (AnyKeyPromptVisible && isCoreInitialized && gameInput != null && !gameDebug.IsShowingDebugMenu
++				&& !Core.Instance.Platform.ErrorHandler.IsHandlingError
++				&& gameInput.GetButtonNew(TRInputId.menuConfirm))
++			{
++				DelayedContinueToGame();
++			}
++#endif
+ 		}
+ 
+ 		private void UpdateDotTween()
+@@ -253,6 +278,7 @@ namespace Reptile
+ 			splashScreenFadeInImage.color = new Color(splashScreenFadeInImage.color.r, splashScreenFadeInImage.color.g, splashScreenFadeInImage.color.b, 1f);
+ 			splashScreenFadeOutImage.color = new Color(splashScreenFadeOutImage.color.r, splashScreenFadeOutImage.color.g, splashScreenFadeOutImage.color.b, 0f);
+ 			StartAnimation(splashScreenFadeInAnimation, OnSplashScreenFadeInEnded);
++			AnyKeyPromptVisible = true;
+ 			AddRewiredInputListener();
+ 		}
+ 	}
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/StageManager.cs b/Assets/Scripts/Assembly-CSharp/Reptile/StageManager.cs
-index 5408508c3..aa8d24552 100644
+index 5408508..aa8d245 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/StageManager.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/StageManager.cs
 @@ -52,6 +52,17 @@ namespace Reptile
@@ -374,7 +631,7 @@ index 5408508c3..aa8d24552 100644
  
  		private void InitializeMapController(GameObject mapControllerPrefab, Stage newStage)
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/SwitchStageInstruction.cs b/Assets/Scripts/Assembly-CSharp/Reptile/SwitchStageInstruction.cs
-index 6cc94a939..970923a5c 100644
+index 6cc94a9..970923a 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/SwitchStageInstruction.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/SwitchStageInstruction.cs
 @@ -34,7 +34,20 @@ namespace Reptile
@@ -399,7 +656,7 @@ index 6cc94a939..970923a5c 100644
  			FinishLoading();
  		}
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/UnloadSceneInstruction.cs b/Assets/Scripts/Assembly-CSharp/Reptile/UnloadSceneInstruction.cs
-index 164884a79..cf6a01211 100644
+index 164884a..cf6a012 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/UnloadSceneInstruction.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/UnloadSceneInstruction.cs
 @@ -22,9 +22,17 @@ namespace Reptile

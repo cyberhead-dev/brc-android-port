@@ -1,5 +1,5 @@
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/AStorage.cs b/Assets/Scripts/Assembly-CSharp/Reptile/AStorage.cs
-index c37332118..f3fc746ad 100644
+index c373321..f3fc746 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/AStorage.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/AStorage.cs
 @@ -14,29 +14,70 @@ namespace Reptile
@@ -383,7 +383,7 @@ index c37332118..f3fc746ad 100644
  
  		public abstract void PlatformSaveData<T>(SaveTransaction<T> saveTransaction) where T : class;
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/FodsDocumentLoader.cs b/Assets/Scripts/Assembly-CSharp/Reptile/FodsDocumentLoader.cs
-index 6b995e818..3d6ffcc14 100644
+index 6b995e8..3d6ffcc 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/FodsDocumentLoader.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/FodsDocumentLoader.cs
 @@ -53,6 +53,11 @@ namespace Reptile
@@ -399,7 +399,7 @@ index 6b995e818..3d6ffcc14 100644
  		}
  
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/TextMeshProButtonGlyphFormatter.cs b/Assets/Scripts/Assembly-CSharp/Reptile/TextMeshProButtonGlyphFormatter.cs
-index 0ae07a7fb..445212bcd 100644
+index 0ae07a7..445212b 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/TextMeshProButtonGlyphFormatter.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/TextMeshProButtonGlyphFormatter.cs
 @@ -21,7 +21,20 @@ namespace Reptile
@@ -496,7 +496,7 @@ index 0ae07a7fb..445212bcd 100644
  		{
  			return $"<sprite index=\"{spriteIndex}\">";
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/TextMeshProGameTextLocalizer.cs b/Assets/Scripts/Assembly-CSharp/Reptile/TextMeshProGameTextLocalizer.cs
-index 7b99b0ec3..a2f4a8420 100644
+index 7b99b0e..a2f4a84 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/TextMeshProGameTextLocalizer.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/TextMeshProGameTextLocalizer.cs
 @@ -445,6 +445,11 @@ namespace Reptile

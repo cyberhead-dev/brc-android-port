@@ -17,7 +17,7 @@ skeptical moderator can audit the project without reading the source.
 | **Contains decompiled game C#** | ❌ none (only diffs, see below) | ❌ none | — |
 | **Contains Unity engine binaries** | ❌ none | ⚠️ `libunity.so` (Unity runtime) | ✅ the Windows equivalent |
 | **Contains Team Reptile shaders** | ❌ none — 48 clean-room re-implementations | ❌ none | ✅ compiled DXBC inside the bundles |
-| **Contains Unity built-in/UPM shaders** | ❌ none | ⚠️ `brc-android-donor-pack.zip` (5.28 MiB) | ❌ n/a |
+| **Contains Unity built-in/UPM shaders** | ❌ none | ⚠️ `brc-android-donor-pack.zip` (5.27 MiB) | ❌ n/a |
 | **Requires the user to own the game** | to build anything | ✅ yes | — |
 | **Size** | ~1.5 MiB of text | ~32 MiB | ~10 GB |
 
@@ -33,7 +33,7 @@ plain-text **diff** against a baseline the user regenerates locally, or
 
 | Path | Origin | License |
 |---|---|---|
-| `unity/Assets/Scripts/AndroidPort/` (24 `.cs`) | **Original work** | PolyForm Noncommercial 1.0.0 |
+| `unity/Assets/Scripts/AndroidPort/` (29 `.cs`) | **Original work** | PolyForm Noncommercial 1.0.0 |
 | `unity/Assets/Editor/AndroidPort/` (15 `.cs`) | **Original work** | PolyForm Noncommercial 1.0.0 |
 | `unity/AndroidJava/` (3 `.java`) | **Original work** | PolyForm Noncommercial 1.0.0 |
 | `unity/Assets/Resources/AndroidPort/*.txt` | **Original work** (bundle-name manifest) | PolyForm Noncommercial 1.0.0 |
@@ -63,14 +63,14 @@ plain-text **diff** against a baseline the user regenerates locally, or
   the developer workspace's private agent/config files. The exact needles are
   listed in `scripts/stage-release.sh` in the maintainer workspace (which is
   itself never staged) so that this document stays needle-free.
-- **Wrong counts:** the audit asserts exactly 24 + 15 `.cs`, 3 `.java`,
+- **Wrong counts:** the audit asserts exactly 29 + 15 `.cs`, 3 `.java`,
   48 `.shader`, 11 `patches/*.patch`, 5 public `scripts/` files, the presence of
   the root `build-from-gog.sh` wrapper and `scripts/README.md`, and the presence
   of every required document
 
 ### Why "diffs, not files" for the modified game code
 
-The port necessarily modifies 78 `Assembly-CSharp` `.cs` files (69 ported + 9
+The port necessarily modifies 96 `Assembly-CSharp` `.cs` files (87 ported + 9
 Patch 3 GOG Galaxy Android guards, plus 9 `ProjectSettings`, `Packages/manifest.json`,
 and `coreAssetBundleCollection.asset`). Those files are
 derived from a decompilation of Team Reptile's commercial
@@ -90,9 +90,9 @@ current status.
 
 | Artifact | Size | Contains | Provenance | License |
 |---|---|---:|---|---|
-| `brc-android-v1.0.0.apk` | **26.84 MiB** | Unity runtime + this project's `AndroidPort` layer + embedded `common_game_shaders` | Built from the repo + the maintainers' own GOG copy | PolyForm Noncommercial 1.0.0 for our layer; Unity ToS for the runtime |
+| `brc-android-v1.1.0.apk` | **27.84 MiB** | Unity runtime + this project's `AndroidPort` layer + embedded `common_game_shaders` | Built from the repo + the maintainers' own GOG copy | PolyForm Noncommercial 1.0.0 for our layer; Unity ToS for the runtime |
 | `brc-android-convert-1.2.0.zip` | **~5.3 MiB** | The Python converter + launcher scripts + the donor pack | **Original work** | PolyForm Noncommercial 1.0.0 |
-| `brc-android-donor-pack.zip` | **5.28 MiB** | 51 Unity built-in/UPM compiled shaders + 12 PPv2 compute shaders + CGS catalogue + mesh map | Extracted from a Unity `2021.3.27f1` Android build | **Unity Companion License** (+ TMP / PPv2 package licences) |
+| `brc-android-donor-pack.zip` | **5.27 MiB** | 51 Unity built-in/UPM compiled shaders + 12 PPv2 compute shaders + CGS catalogue + mesh map | Extracted from a Unity `2021.3.27f1` Android build | **Unity Companion License** (+ TMP / PPv2 package licences) |
 | `SHA256SUMS.txt` | <1 KiB | Checksums | **Original work** | PolyForm Noncommercial 1.0.0 |
 
 ### What is inside the thin APK — audited
@@ -112,7 +112,8 @@ The only remaining media is **15 tiny UI sound effects (455 KB)** inside
 `sharedassets0.resource`, which are Unity-side UI stubs that the game requires at
 boot. Their removal is tracked as a future tightening item.
 
-`assets/Assets/common_game_shaders` (1,269,345 B, `md5 b2864739…`) is **our own**
+`assets/Assets/common_game_shaders` (1,091,796 B, `md5 09b6127c…`, ABI
+`855d139bfe5014e3`) is **our own**
 48 re-implemented shaders — no Team Reptile bytecode.
 
 Everything else the game needs at runtime — the 85 data bundles and the 9 `.fods`
@@ -129,7 +130,7 @@ shaders). Those shaders belong to Unity, not to Bomb Rush Cyberfunk.
 
 The exporter enforces this **in code**: it hard-fails if any of the 48 canonical
 `common_game_shaders` names or any `Reptile/*` shader would be packed. The
-package is 5.28 MiB precisely because it contains *only* engine shaders — a
+package is 5.27 MiB precisely because it contains *only* engine shaders — a
 "real" donor directory that also carries game shaders weighs ~1.09 GiB.
 
 Use of those compiled engine shaders is governed by the **Unity Companion
@@ -166,7 +167,7 @@ emits into `--out`.
   published │             shaders   │          published    │
             │                       ▼                       ▼
             │            ┌────────────────────┐  ┌──────────────────────┐
-            │            │ donor pack (5.28M) │  │ source repo (text)   │
+            │            │ donor pack (5.27M) │  │ source repo (text)   │
             │            │ APK runtime        │  │ GitHub Releases      │
             │            └─────────┬──────────┘  └──────────┬───────────┘
             │                      │                        │

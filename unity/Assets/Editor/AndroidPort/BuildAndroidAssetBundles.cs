@@ -758,26 +758,99 @@ public static class BuildAndroidAssetBundles
         }
         else
         {
-            assetPaths = AssetDatabase.GetAssetPathsFromAssetBundle(name);
-            Debug.Log($"[BRC/Android] GetAssetPathsFromAssetBundle('{name}') -> {assetPaths.Length} assets; " +
+            string[] databasePaths = AssetDatabase.GetAssetPathsFromAssetBundle(name);
+            Debug.Log($"[BRC/Android] GetAssetPathsFromAssetBundle('{name}') -> {databasePaths.Length} assets; " +
                 $"all bundle names in DB: {AssetDatabase.GetAllAssetBundleNames().Length}");
-            if (assetPaths.Length == 0)
+            string folder = $"{BundleRoot}/{name}";
+            if (AssetDatabase.IsValidFolder(folder))
             {
-                // Fallback: enumerate the depot folder directly (same rule as AssignBundleNames).
-                string folder = $"{BundleRoot}/{name}";
-                assetPaths = AssetDatabase.FindAssets("", new[] { folder })
+                // ALWAYS enumerate the depot folder on top of the AssetDatabase
+                // bundle-tag map (same folder enumeration as full-build
+                // CollectBundleBuilds). In batchmode GetAssetPathsFromAssetBundle
+                // can return only a partial set (e.g. just
+                // BRCGameplayShaders.shadervariants for common_game_shaders),
+                // silently dropping the rest of the folder's shaders.
+                string[] folderPaths = AssetDatabase.FindAssets("", new[] { folder })
                     .Select(AssetDatabase.GUIDToAssetPath)
-                    .Where(p => !Directory.Exists(p) && AssetImporter.GetAtPath(p) != null)
+                    .Where(p => !string.IsNullOrEmpty(p)
+                        && !Directory.Exists(p)
+                        && !p.EndsWith(".meta", System.StringComparison.OrdinalIgnoreCase)
+                        && AssetImporter.GetAtPath(p) != null)
                     .ToArray();
-                Debug.Log($"[BRC/Android] Folder-enumeration fallback -> {assetPaths.Length} assets under {folder}");
+                assetPaths = databasePaths
+                    .Concat(folderPaths)
+                    .Where(p => !string.IsNullOrEmpty(p)
+                        && !Directory.Exists(p)
+                        && !p.EndsWith(".meta", System.StringComparison.OrdinalIgnoreCase))
+                    .Distinct(System.StringComparer.Ordinal)
+                    .OrderBy(p => p, System.StringComparer.Ordinal)
+                    .ToArray();
+                Debug.Log($"[BRC/Android] Folder enumeration under {folder} -> {folderPaths.Length} assets " +
+                    $"(merged with {databasePaths.Length} AssetDatabase tag(s) -> {assetPaths.Length} unique assets)");
+            }
+            else
+            {
+                assetPaths = databasePaths
+                    .Where(p => !string.IsNullOrEmpty(p)
+                        && !Directory.Exists(p)
+                        && !p.EndsWith(".meta", System.StringComparison.OrdinalIgnoreCase))
+                    .Distinct(System.StringComparer.Ordinal)
+                    .OrderBy(p => p, System.StringComparer.Ordinal)
+                    .ToArray();
             }
         }
+        assetPaths = assetPaths.OrderBy(p => p, System.StringComparer.Ordinal).ToArray();
+
+        // Hard pre-build integrity guard for common_game_shaders: the single-
+        // bundle AssetDatabase tag map silently dropped shader files in the
+        // past, so verify EVERY .shader file on disk under
+        // Assets/AssetBundles/common_game_shaders/Shader/ is staged before the
+        // build runs. (Runs before the BRC_SLICE / BRC_ONLY_SUBSTRING
+        // diagnostic filters so intentional single-shader probes still work.)
+        if (name == "common_game_shaders")
+        {
+            string projectRoot = Path.GetDirectoryName(Application.dataPath);
+            string normalizedRoot = projectRoot.Replace('\\', '/').TrimEnd('/') + "/";
+            string shaderFolderAssetPath = $"{BundleRoot}/common_game_shaders/Shader";
+            string shaderFolderDisk = Path.Combine(projectRoot, shaderFolderAssetPath.Replace('/', Path.DirectorySeparatorChar));
+            if (!Directory.Exists(shaderFolderDisk))
+            {
+                string message = $"[BRC/Android] common_game_shaders integrity guard FAILED: shader folder missing on disk: {shaderFolderDisk}";
+                Debug.LogError(message);
+                throw new System.InvalidOperationException(message);
+            }
+            string[] diskShaders = Directory.GetFiles(shaderFolderDisk, "*.shader", SearchOption.AllDirectories)
+                .Select(p =>
+                {
+                    string normalized = p.Replace('\\', '/');
+                    return normalized.StartsWith(normalizedRoot, System.StringComparison.Ordinal)
+                        ? normalized.Substring(normalizedRoot.Length)
+                        : normalized;
+                })
+                .OrderBy(p => p, System.StringComparer.Ordinal)
+                .ToArray();
+            var stagedSet = new HashSet<string>(assetPaths, System.StringComparer.Ordinal);
+            string[] missingShaders = diskShaders.Where(p => !stagedSet.Contains(p)).ToArray();
+            int stagedShaderCount = assetPaths.Count(p => p.EndsWith(".shader", System.StringComparison.OrdinalIgnoreCase));
+            if (missingShaders.Length > 0)
+            {
+                string message = $"[BRC/Android] common_game_shaders integrity guard FAILED: " +
+                    $"{missingShaders.Length}/{diskShaders.Length} .shader file(s) on disk are missing from assetPaths: " +
+                    string.Join(", ", missingShaders) +
+                    $" (staged .shader assets: {stagedShaderCount}, total staged assets: {assetPaths.Length})";
+                Debug.LogError(message);
+                throw new System.InvalidOperationException(message);
+            }
+            Debug.Log($"[BRC/Android] common_game_shaders integrity guard PASSED: " +
+                $"{diskShaders.Length}/{diskShaders.Length} .shader files on disk staged " +
+                $"({stagedShaderCount} .shader assets, {assetPaths.Length} total assets staged).");
+        }
+
         // Bisection support: BRC_SLICE=min-max keeps only assetPaths[min..max)
         // over Ordinal-sorted paths (e.g. 0-20 of 40). Unset = whole bundle.
         // BRC_ONLY_SUBSTRING alternatively keeps only paths containing the
         // given Ordinal substring (e.g. a single shader filename). Both may
         // combine; slice applies first.
-        assetPaths = assetPaths.OrderBy(p => p, System.StringComparer.Ordinal).ToArray();
         string slice = System.Environment.GetEnvironmentVariable("BRC_SLICE");
         if (!string.IsNullOrEmpty(slice))
         {

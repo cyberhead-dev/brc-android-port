@@ -7,32 +7,36 @@ using UnityEngine.UI;
 namespace Reptile.AndroidPort
 {
 	/// <summary>
-	/// In-game "Back up saves" / "Restore saves" rows for the Android options
-	/// menu.
+	/// In-game "Touch Controls", "Restore Saves" and "Back Up Saves" rows for
+	/// the Android options menu.
 	///
 	/// <para>Rather than editing the <c>user_interface</c> AssetBundle's
 	/// <c>OptionsMenu.prefab</c>, this component clones the existing Game-tab
-	/// reset button twice and places the two rows in the empty vertical gap the
-	/// desktop-only Frame Rate row leaves on Android (container y 0.242-0.401).
-	/// The clones keep the game's native font, background, selection and delayed
-	/// click behaviour; navigation is rewired to
-	/// language -> restore -> backup -> apply-language.</para>
+	/// reset button three times and places the rows in the empty vertical gap
+	/// the desktop-only Frame Rate row leaves on Android (container y
+	/// 0.242-0.522). The clones keep the game's native font, background,
+	/// selection and delayed click behaviour; navigation is rewired to
+	/// language -> touch -> restore -> backup -> apply-language.</para>
 	///
-	/// <para>APK-only: no prefab/bundle rebuild is required. The actual file
-	/// work happens in <c>red.cyberhead.brc.BrcSaveBackup</c> through the SAF
-	/// document picker (single <c>brc-saves-*.zip</c>; zero storage
-	/// permissions).</para>
+	/// <para>APK-only: no prefab/bundle rebuild is required. "Touch Controls"
+	/// opens the procedural modal owned by <see cref="AndroidTouchOptionsUi"/>.
+	/// The actual save file work happens in <c>red.cyberhead.brc.BrcSaveBackup</c>
+	/// through the SAF document picker (single <c>brc-saves-*.zip</c>; zero
+	/// storage permissions).</para>
 	/// </summary>
 	public sealed class AndroidSaveBackupUi : MonoBehaviour
 	{
+		private const string TouchDefaultText = "Touch Controls";
 		private const string BackupDefaultText = "Back Up Saves";
 		private const string RestoreDefaultText = "Restore Saves";
+		private const string TouchButtonName = "AndroidTouchControlsButton";
 		private const string BackupButtonName = "AndroidSaveBackupButton";
 		private const string RestoreButtonName = "AndroidSaveRestoreButton";
 
 		private static AndroidSaveBackupUi s_instance;
 
 		private OptionsMenu optionsMenu;
+		private TextMeshProMenuButton touchButton;
 		private TextMeshProMenuButton backupButton;
 		private TextMeshProMenuButton restoreButton;
 
@@ -77,8 +81,17 @@ namespace Reptile.AndroidPort
 			{
 				if (Time.unscaledTime >= nextSearchTime)
 				{
-					nextSearchTime = Time.unscaledTime + 0.5f;
-					TryInject();
+					// TOUCH-3: the rows live inside the options menu, so the inject
+					// scan only runs while a native menu is open — and at 10 Hz in
+					// that window so the rows exist by the time the user looks,
+					// instead of paying a scene-wide FindObjectOfType every 0.5 s
+					// during all gameplay.
+					bool menuOpen = AndroidTouchOverlay.IsGameMenuOpen();
+					nextSearchTime = Time.unscaledTime + (menuOpen ? 0.1f : 0.5f);
+					if (menuOpen)
+					{
+						TryInject();
+					}
 				}
 				return;
 			}
@@ -100,6 +113,15 @@ namespace Reptile.AndroidPort
 
 		private void TryInject()
 		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			// TOUCH-3: the two rows only exist inside the options menu, so the
+			// FindObjectOfType<OptionsMenu>(true) + deep-child scan below is pure
+			// waste while no native menu is open (i.e. during all gameplay).
+			if (!AndroidTouchOverlay.IsGameMenuOpen())
+			{
+				return;
+			}
+#endif
 			if (optionsMenu == null)
 			{
 				try
@@ -144,20 +166,23 @@ namespace Reptile.AndroidPort
 				return;
 			}
 
-			TextMeshProMenuButton backup = CreateRow(settingsContainer, template.gameObject,
-				templateRect, BackupButtonName, 0.242f, 0.363f, BackupDefaultText, OnBackupClicked);
+			TextMeshProMenuButton touch = CreateRow(settingsContainer, template.gameObject,
+				templateRect, TouchButtonName, 0.4287f, 0.5220f, TouchDefaultText, OnTouchControlsClicked);
 			TextMeshProMenuButton restore = CreateRow(settingsContainer, template.gameObject,
-				templateRect, RestoreButtonName, 0.363f, 0.484f, RestoreDefaultText, OnRestoreClicked);
-			if (backup == null || restore == null)
+				templateRect, RestoreButtonName, 0.3353f, 0.4287f, RestoreDefaultText, OnRestoreClicked);
+			TextMeshProMenuButton backup = CreateRow(settingsContainer, template.gameObject,
+				templateRect, BackupButtonName, 0.2420f, 0.3353f, BackupDefaultText, OnBackupClicked);
+			if (touch == null || restore == null || backup == null)
 			{
 				return;
 			}
 
-			backupButton = backup;
+			touchButton = touch;
 			restoreButton = restore;
-			RewireNavigation(settingsContainer, backup, restore);
+			backupButton = backup;
+			RewireNavigation(settingsContainer, touch, restore, backup);
 			injected = true;
-			Debug.Log("[Android] Save backup: Game-tab rows installed (back up / restore via SAF zip).");
+			Debug.Log("[Android] Game-tab rows installed (Touch Controls, Restore Saves, Back Up Saves).");
 		}
 
 		private static TextMeshProMenuButton CreateRow(Transform parent, GameObject template,
@@ -218,7 +243,7 @@ namespace Reptile.AndroidPort
 		}
 
 		private static void RewireNavigation(Transform settingsContainer,
-			TextMeshProMenuButton backup, TextMeshProMenuButton restore)
+			TextMeshProMenuButton touch, TextMeshProMenuButton restore, TextMeshProMenuButton backup)
 		{
 			Transform languageRow = FindDeepChild(settingsContainer, "GameTabSettingsLanguageContainer");
 			Transform applyRow = FindDeepChild(settingsContainer, "GameTabApplyLanguageButton");
@@ -229,11 +254,12 @@ namespace Reptile.AndroidPort
 				? applyRow.GetComponentInChildren<Selectable>(true)
 				: null;
 
+			SetNavigation(touch, language, restore);
+			SetNavigation(restore, touch, backup);
 			SetNavigation(backup, restore, apply);
-			SetNavigation(restore, language, backup);
 			if (language != null)
 			{
-				SetNavigationDown(language, restore);
+				SetNavigationDown(language, touch);
 			}
 			if (apply != null)
 			{
@@ -257,6 +283,8 @@ namespace Reptile.AndroidPort
 			{
 				navigation.selectOnDown = down;
 			}
+			navigation.selectOnLeft = null;
+			navigation.selectOnRight = null;
 			selectable.navigation = navigation;
 		}
 
@@ -282,6 +310,13 @@ namespace Reptile.AndroidPort
 			navigation.mode = Navigation.Mode.Explicit;
 			navigation.selectOnDown = down;
 			selectable.navigation = navigation;
+		}
+
+		private void OnTouchControlsClicked()
+		{
+#if UNITY_ANDROID
+			AndroidTouchOptionsUi.OpenModalFromMenu();
+#endif
 		}
 
 		private void OnBackupClicked()

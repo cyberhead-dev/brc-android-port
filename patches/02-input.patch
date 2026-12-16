@@ -1,5 +1,5 @@
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GameInput.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GameInput.cs
-index 2b716f8cb..f965961c2 100644
+index 2b716f8..8b243bb 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/GameInput.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/GameInput.cs
 @@ -64,6 +64,14 @@ namespace Reptile
@@ -93,7 +93,7 @@ index 2b716f8cb..f965961c2 100644
  		}
  
  		public void Dispose()
-@@ -158,28 +217,698 @@ namespace Reptile
+@@ -158,32 +217,730 @@ namespace Reptile
  			List<ControllerSaveMap> savedMaps = inputSettings.savedMaps;
  			for (int i = 0; i < savedMaps.Count; i++)
  			{
@@ -117,25 +117,35 @@ index 2b716f8cb..f965961c2 100644
  		{
 -			return GetRewiredPlayer(playerId)?.GetAxis(actionId) ?? 0f;
 +#if UNITY_ANDROID
-+			// Phase 5 virtual-overlay seam: one static bool read while the
-+			// overlay is disabled (the default), and the injected value only
-+			// wins when it actually drives the axis.
++			// Phase 5 virtual-overlay seam (Step 1 magnitude rule): while the
++			// overlay is enabled and actually driving this axis (|v| > 0.001),
++			// the larger of virtual vs physical wins — so a virtual stick /
++			// camera / menu axis drives cleanly while a resting touch stick
++			// (0) can never clobber a physical gamepad. Disabled (default):
++			// one static bool read, zero behavior change.
++			bool virtualAxisActive = false;
++			float virtualAxisValue = 0f;
 +			if (AndroidPort.VirtualAndroidInput.Shared.Enabled)
 +			{
-+				float virtualValue = AndroidPort.VirtualAndroidInput.Shared.GetAxis(actionId);
-+				if (!Mathf.Approximately(virtualValue, 0f))
-+				{
-+					return virtualValue;
-+				}
++				virtualAxisValue = AndroidPort.VirtualAndroidInput.Shared.GetAxis(actionId);
++				virtualAxisActive = Math.Abs(virtualAxisValue) > 0.001f;
 +			}
 +#endif
 +			Rewired.Player rewiredPlayer = GetRewiredPlayer(playerId);
 +			if (rewiredPlayer != null)
 +			{
++#if UNITY_ANDROID
++				if (virtualAxisActive)
++				{
++					float physicalValue = rewiredPlayer.GetAxis(actionId);
++					return (Math.Abs(virtualAxisValue) >= Math.Abs(physicalValue)) ? virtualAxisValue : physicalValue;
++				}
++#endif
 +				return rewiredPlayer.GetAxis(actionId);
 +			}
 +#if UNITY_ANDROID
-+			// Rewired unavailable: the Legacy-input adapter is the only source.
++			// Rewired unavailable: the Legacy-input adapter merges virtual
++			// itself (same magnitude rule in AndroidGamepadInput.GetAxis).
 +			return AndroidPort.AndroidGamepadInput.GetAxis(actionId);
 +#else
 +			return 0f;
@@ -146,15 +156,16 @@ index 2b716f8cb..f965961c2 100644
  		{
 -			return GetRewiredPlayer(playerId)?.GetAxisPrev(action) ?? 0f;
 +#if UNITY_ANDROID
-+			// Virtual axes are continuous (the overlay rewrites them every
-+			// frame), so the current virtual value stands in for the previous
-+			// one; the physical fallback tracks real frame samples below.
++			// Virtual previous-frame axis (tracked in VirtualAndroidInput.LateFrame).
++			// Used when the overlay drove this axis last frame; otherwise the
++			// physical previous sample below keeps menu/gameplay parity.
 +			if (AndroidPort.VirtualAndroidInput.Shared.Enabled)
 +			{
-+				float virtualValue = AndroidPort.VirtualAndroidInput.Shared.GetAxis(action);
-+				if (!Mathf.Approximately(virtualValue, 0f))
++				float virtualPrev = AndroidPort.VirtualAndroidInput.Shared.GetAxisPreviousFrame(action);
++				float virtualCurrent = AndroidPort.VirtualAndroidInput.Shared.GetAxis(action);
++				if (Math.Abs(virtualPrev) > 0.001f || Math.Abs(virtualCurrent) > 0.001f)
 +				{
-+					return virtualValue;
++					return virtualPrev;
 +				}
 +			}
 +#endif
@@ -173,6 +184,8 @@ index 2b716f8cb..f965961c2 100644
 +#if UNITY_ANDROID
 +		// Button-style actions a virtual overlay can inject. GetAnyButtonNew
 +		// needs them because IAndroidInputSource has no "any button" query.
++		// (menuZoom 67 / menuMouseConfirm 66 included: the overlay may pulse
++		// them as buttons even though pads drive zoom as an axis.)
 +		private static readonly int[] VirtualButtonActions =
 +		{
 +			TRInputId.jump, TRInputId.slide, TRInputId.spray, TRInputId.switchStyle,
@@ -180,6 +193,7 @@ index 2b716f8cb..f965961c2 100644
 +			TRInputId.dance, TRInputId.boost, TRInputId.pause,
 +			TRInputId.menuConfirm, TRInputId.menuCancel, TRInputId.menuCycleLeft,
 +			TRInputId.menuCycleRight, TRInputId.menuReset, TRInputId.menuSkip,
++			TRInputId.menuMouseConfirm, TRInputId.menuZoom,
 +			TRInputId.PhoneSelect, TRInputId.PhoneReturn, TRInputId.PhoneMoveUp,
 +			TRInputId.PhoneMoveRight, TRInputId.PhoneMoveDown, TRInputId.PhoneMoveLeft,
 +			TRInputId.PhoneRemove, TRInputId.GraffitiGameCancel, TRInputId.RemappingCancel
@@ -573,8 +587,8 @@ index 2b716f8cb..f965961c2 100644
 +			AddAndroidButtonMap(map, TRInputId.pause, AndroidButtonStart, buttonCount);
 +			AddAndroidButtonMap(map, TRInputId.menuCycleLeft, AndroidButtonLb, buttonCount);
 +			AddAndroidButtonMap(map, TRInputId.menuCycleRight, AndroidButtonRb, buttonCount);
- 		}
- 
++		}
++
 +		// Category 3 — debug (never enabled in a shipping build; normalised anyway
 +		// so the remap screen and any debug tooling see valid Android elements).
 +		private static void WriteCanonicalAndroidDebugMap(ControllerMap map, int axisCount, int buttonCount)
@@ -644,8 +658,8 @@ index 2b716f8cb..f965961c2 100644
 +				return;
 +			}
 +			map.CreateElementMap(ElementAssignment.ButtonAssignment(elementId, actionId, Pole.Positive));
-+		}
-+
+ 		}
+ 
 +		/// <summary>
 +		/// Element id N exists when the pad exposes more than N axes. An unknown
 +		/// axis count (0) is treated as "create it": a dangling binding is inert,
@@ -776,12 +790,18 @@ index 2b716f8cb..f965961c2 100644
  		public bool GetButtonHeldPrevFrame(int actionId, int playerId = 0)
  		{
 +#if UNITY_ANDROID
-+			// The virtual source exposes no previous-frame button state; an
-+			// injected hold answers here so edge consumers do not see a
-+			// phantom release while the overlay keeps the button down.
-+			if (AndroidPort.VirtualAndroidInput.Shared.Enabled && AndroidPort.VirtualAndroidInput.Shared.GetButton(actionId))
++			// Virtual previous-frame held state (tracked in
++			// VirtualAndroidInput.LateFrame): an injected hold answers here so
++			// edge consumers never see a phantom release while the overlay
++			// keeps the button down. Falls through to physical when the
++			// overlay neither holds nor held this action last frame.
++			if (AndroidPort.VirtualAndroidInput.Shared.Enabled)
 +			{
-+				return true;
++				AndroidPort.VirtualAndroidInput source = AndroidPort.VirtualAndroidInput.Shared;
++				if (source.GetButton(actionId) || source.GetButtonPreviousFrame(actionId))
++				{
++					return true;
++				}
 +			}
 +			Rewired.Player rewiredPlayer = GetRewiredPlayer(playerId);
 +			if (rewiredPlayer == null)
@@ -795,7 +815,19 @@ index 2b716f8cb..f965961c2 100644
  		}
  
  		public bool GetButtonHeldForControllerType(ControllerType controllerType, int actionId, int playerId = 0)
-@@ -198,7 +927,23 @@ namespace Reptile
+ 		{
++#if UNITY_ANDROID
++			// Touch is controller-sourceless: while the overlay holds this
++			// action it counts as held regardless of the polled source type.
++			if (AndroidPort.VirtualAndroidInput.Shared.Enabled && AndroidPort.VirtualAndroidInput.Shared.GetButton(actionId))
++			{
++				return true;
++			}
++#endif
+ 			Rewired.Player rewiredPlayer = GetRewiredPlayer(playerId);
+ 			if (rewiredPlayer == null)
+ 			{
+@@ -198,11 +955,36 @@ namespace Reptile
  
  		public bool GetButtonNew(int actionId, int playerId = 0)
  		{
@@ -819,7 +851,37 @@ index 2b716f8cb..f965961c2 100644
  		}
  
  		public bool GetButtonNewForControllerType(ControllerType controllerType, int actionId, int playerId = 0)
-@@ -222,15 +967,44 @@ namespace Reptile
+ 		{
++#if UNITY_ANDROID
++			// Touch is controller-sourceless: a virtual press edge counts
++			// regardless of the polled source type (same rule as
++			// GetButtonHeldForControllerType above).
++			if (AndroidPort.VirtualAndroidInput.Shared.Enabled && AndroidPort.VirtualAndroidInput.Shared.GetButtonDown(actionId))
++			{
++				return true;
++			}
++#endif
+ 			Rewired.Player rewiredPlayer = GetRewiredPlayer(playerId);
+ 			if (rewiredPlayer == null)
+ 			{
+@@ -217,20 +999,61 @@ namespace Reptile
+ 
+ 		public bool GetButtonNew(string actionName, int playerId = 0)
+ 		{
++#if UNITY_ANDROID
++			// Name-based poll (UI/debug callers): resolve to the action id and
++			// honour a virtual press edge while the overlay is enabled.
++			if (AndroidPort.VirtualAndroidInput.Shared.Enabled && ReInput.isReady)
++			{
++				int resolvedActionId = ReInput.mapping.GetActionId(actionName);
++				if (resolvedActionId >= 0 && AndroidPort.VirtualAndroidInput.Shared.GetButtonDown(resolvedActionId))
++				{
++					return true;
++				}
++			}
++#endif
+ 			return GetRewiredPlayer(playerId)?.GetButtonDown(actionName) ?? false;
+ 		}
  
  		public bool GetButtonUp(int actionId, int playerId = 0)
  		{
@@ -864,7 +926,73 @@ index 2b716f8cb..f965961c2 100644
  			}
  			if (!rewiredPlayer.GetAnyButtonDown())
  			{
-@@ -303,6 +1077,10 @@ namespace Reptile
+@@ -241,6 +1064,16 @@ namespace Reptile
+ 
+ 		public bool IsOnlyButtonNew(int actionId, int playerId = 0)
+ 		{
++#if UNITY_ANDROID
++			// Touch-aware "only this button is new": a virtual hold from the
++			// previous frame counts as a prior press exactly like Rewired's
++			// GetAnyButtonPrev, so a touch-held button can never read as
++			// "only new".
++			if (AndroidPort.VirtualAndroidInput.Shared.Enabled && AnyVirtualButtonPrevHeld())
++			{
++				return false;
++			}
++#endif
+ 			Rewired.Player rewiredPlayer = GetRewiredPlayer(playerId);
+ 			if (rewiredPlayer == null)
+ 			{
+@@ -253,8 +1086,48 @@ namespace Reptile
+ 			return false;
+ 		}
+ 
++#if UNITY_ANDROID
++		/// <summary>
++		/// Step 1 seam for the Step 2 auto-hide: true when a PHYSICAL control is
++		/// active right now. Thin forwarder over
++		/// <see cref="AndroidPort.AndroidGamepadInput.HasPhysicalGamepadActivityThisFrame"/>
++		/// (legacy Unity input mirrors the pad whether or not Rewired acquired
++		/// it, so no Rewired poll is needed and virtual touch state is excluded
++		/// by construction).
++		/// </summary>
++		public bool HasPhysicalGamepadActivityThisFrame()
++		{
++			return AndroidPort.AndroidGamepadInput.HasPhysicalGamepadActivityThisFrame();
++		}
++
++		private static bool AnyVirtualButtonPrevHeld()
++		{
++			AndroidPort.VirtualAndroidInput source = AndroidPort.VirtualAndroidInput.Shared;
++			for (int i = 0; i < VirtualButtonActions.Length; i++)
++			{
++				if (source.GetButtonPreviousFrame(VirtualButtonActions[i]))
++				{
++					return true;
++				}
++			}
++			return false;
++		}
++#endif
++
+ 		public bool IsInputSourceForAction(ControllerType controllerType, int actionId, int playerId = 0)
+ 		{
++#if UNITY_ANDROID
++			// Phase 5 touch camera: while a gameplay touch drag drives cameraX /
++			// cameraY, report the Mouse source so GameplayCamera takes its direct
++			// pixel-delta (mouseForOrbit) path instead of the clamped joystick
++			// axis path. Graffiti aim does not set this flag.
++			if (controllerType == ControllerType.Mouse
++				&& (actionId == TRInputId.cameraX || actionId == TRInputId.cameraY)
++				&& AndroidPort.AndroidTouchOverlay.IsTouchCameraOrbitActive)
++			{
++				return true;
++			}
++#endif
+ 			return GetRewiredPlayer(playerId)?.IsCurrentInputSource(actionId, controllerType) ?? false;
+ 		}
+ 
+@@ -303,6 +1176,10 @@ namespace Reptile
  		public void SetUICursorMode()
  		{
  			SetCursorVisibility(visible: true);
@@ -875,7 +1003,7 @@ index 2b716f8cb..f965961c2 100644
  			if (Screen.fullScreenMode == FullScreenMode.ExclusiveFullScreen)
  			{
  				SetCursorLockMode(CursorLockMode.Confined);
-@@ -311,12 +1089,19 @@ namespace Reptile
+@@ -311,12 +1188,19 @@ namespace Reptile
  			{
  				SetCursorLockMode(CursorLockMode.None);
  			}
@@ -895,7 +1023,7 @@ index 2b716f8cb..f965961c2 100644
  		}
  
  		public void EnableMouse(int playerId = 0)
-@@ -339,17 +1124,30 @@ namespace Reptile
+@@ -339,17 +1223,30 @@ namespace Reptile
  
  		public Vector2 GetMousePosition()
  		{
@@ -926,7 +1054,7 @@ index 2b716f8cb..f965961c2 100644
  		}
  
  		public void EnableControllerMaps(int[] controllerMapCategoryIDs, int playerId = 0)
-@@ -358,6 +1156,13 @@ namespace Reptile
+@@ -358,6 +1255,13 @@ namespace Reptile
  			{
  				rewiredMappingHandler.EnableControllerMap(controllerMapCategoryIDs[i], playerId);
  			}
@@ -940,7 +1068,25 @@ index 2b716f8cb..f965961c2 100644
  		}
  
  		public void EnablePlayerControllerMapIDCollection(PlayerControllerMapIDCollection playerControllerMapCollection)
-@@ -410,24 +1215,73 @@ namespace Reptile
+@@ -400,6 +1304,17 @@ namespace Reptile
+ 
+ 		public ControllerType GetCurrentControllerType(int playerId = 0)
+ 		{
++#if UNITY_ANDROID
++			// Phase 5: the touch overlay's virtual layout is gamepad-shaped
++			// (dual stick + face/shoulder buttons). While it is driving input,
++			// report Joystick so gameplay code that branches on the active
++			// controller type (DanceAbilityUI stick selection, DanceAbility
++			// activation, glyphs) uses the gamepad path on touch-only devices.
++			if (AndroidPort.VirtualAndroidInput.Shared.Enabled)
++			{
++				return ControllerType.Joystick;
++			}
++#endif
+ 			return rewiredControllerHandler.GetPlayerCurrentController(playerId)?.type ?? platform.PlatformDefaultControllerType;
+ 		}
+ 
+@@ -410,24 +1325,73 @@ namespace Reptile
  
  		public void SetVibrationOnCurrentController(float leftMotor, float rightMotor, float duration, int playerId = 0)
  		{
@@ -1019,7 +1165,7 @@ index 2b716f8cb..f965961c2 100644
  		}
  
  		public void RestoreSavedInputMap(ControllerType controllerType, int controllerId, int playerId = 0)
-@@ -437,6 +1291,9 @@ namespace Reptile
+@@ -437,6 +1401,9 @@ namespace Reptile
  			{
  				ApplySavedControllerMapsToController(rewiredPlayer, controllerType, controllerId);
  			}
@@ -1029,7 +1175,7 @@ index 2b716f8cb..f965961c2 100644
  		}
  
  		public void ApplyLayoutManagerRuleSet(string ruleSetTag, int playerId = 0)
-@@ -446,6 +1303,9 @@ namespace Reptile
+@@ -446,6 +1413,9 @@ namespace Reptile
  			{
  				rewiredMappingHandler.ApplyLayoutManagerRuleSet(ruleSetTag, rewiredPlayer);
  			}
@@ -1039,7 +1185,7 @@ index 2b716f8cb..f965961c2 100644
  		}
  
  		private void InitializeRewiredPrefab()
-@@ -471,6 +1331,13 @@ namespace Reptile
+@@ -471,6 +1441,13 @@ namespace Reptile
  		{
  			ApplySavedControllerMapsToConnectedController(controllerStatusChangedEventArgs);
  			rewiredMappingHandler.SetEnabledInputMapsOnConnectedController(controllerStatusChangedEventArgs.controller);
@@ -1053,7 +1199,7 @@ index 2b716f8cb..f965961c2 100644
  			if (OnControllerConnected != null)
  			{
  				OnControllerConnected(controllerStatusChangedEventArgs.controllerType, controllerStatusChangedEventArgs.controllerId);
-@@ -496,12 +1363,25 @@ namespace Reptile
+@@ -496,12 +1473,25 @@ namespace Reptile
  			foreach (ControllerMap allMap in rewiredPlayer.controllers.maps.GetAllMaps(controllerType))
  			{
  				ControllerSaveMap savedControllerMap = saveManager.Settings.inputSettings.GetSavedControllerMap(controllerType, controllerId, rewiredPlayer.id, allMap.categoryId);
@@ -1079,7 +1225,7 @@ index 2b716f8cb..f965961c2 100644
  			if (OnControllerDisconnected != null)
  			{
  				OnControllerDisconnected(controllerStatusChangedEventArgs.controllerType, controllerStatusChangedEventArgs.controllerId);
-@@ -522,6 +1402,40 @@ namespace Reptile
+@@ -522,6 +1512,40 @@ namespace Reptile
  			EnableControllerMap(1);
  		}
  
@@ -1120,8 +1266,224 @@ index 2b716f8cb..f965961c2 100644
  		private void DisposeRewired()
  		{
  			ReInput.ControllerConnectedEvent -= OnRewiredControllerConnected;
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GraffitiGame.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GraffitiGame.cs
+index 1463146..d835c5a 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/GraffitiGame.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/GraffitiGame.cs
+@@ -4,6 +4,9 @@ using Kaj.SimpleEasing;
+ using Rewired;
+ using TMPro;
+ using UnityEngine;
++#if UNITY_ANDROID
++using UnityEngine.EventSystems;
++#endif
+ using UnityEngine.Experimental.Rendering;
+ using UnityEngine.UI;
+ 
+@@ -197,6 +200,14 @@ namespace Reptile
+ 
+ 		private bool mouseWasUsed;
+ 
++#if UNITY_ANDROID
++		private int androidTouchFingerId = -1;
++
++		private Vector3 androidTouchAim;
++
++		private bool androidTouchActive;
++#endif
++
+ 		public float TimePerTarget = 1.5f;
+ 
+ 		private const float MouseInputSqrDeadzone = 0.05f;
+@@ -329,6 +340,12 @@ namespace Reptile
+ 		{
+ 			state = setState;
+ 			stateTimer = 0f;
++#if UNITY_ANDROID
++			if (state != GraffitiGameState.MAIN_STATE)
++			{
++				ResetAndroidTouchDrag();
++			}
++#endif
+ 			switch (state)
+ 			{
+ 			case GraffitiGameState.MAIN_STATE:
+@@ -396,8 +413,17 @@ namespace Reptile
+ 
+ 		private void Update()
+ 		{
++#if UNITY_ANDROID
++			if (state != GraffitiGameState.MAIN_STATE)
++			{
++				ResetAndroidTouchDrag();
++			}
++#endif
+ 			if (baseModule.IsInGamePaused)
+ 			{
++#if UNITY_ANDROID
++				ResetAndroidTouchDrag();
++#endif
+ 				return;
+ 			}
+ 			stateTimer += Core.dt;
+@@ -437,6 +463,11 @@ namespace Reptile
+ 				{
+ 					aim.Normalize();
+ 				}
++#if UNITY_ANDROID
++				// Runs after the stock stick/mouse aim merge so a direct touch
++				// finger drag overrides any stray touch-synthesised mouse aim.
++				UpdateAndroidTouchDrag(vector2, vector3);
++#endif
+ 				sprayWait -= Core.dt;
+ 				TargetingUpdate();
+ 				UpdateMainStateVisual();
+@@ -710,7 +741,118 @@ namespace Reptile
+ 			Object.Destroy(m_LineMaterial);
+ 			unlockedGraffiti.Clear();
+ 			ClearGraffitiTextLocalization();
++#if UNITY_ANDROID
++			ResetAndroidTouchDrag();
++#endif
++		}
++
++#if UNITY_ANDROID
++		private void OnApplicationPause(bool paused)
++		{
++			if (paused)
++			{
++				ResetAndroidTouchDrag();
++			}
++		}
++
++		private void OnApplicationFocus(bool hasFocus)
++		{
++			if (!hasFocus)
++			{
++				ResetAndroidTouchDrag();
++			}
++		}
++
++		private void UpdateAndroidTouchDrag(Vector3 vector2, Vector3 vector3)
++		{
++			Camera uiCam = (UICameraTf != null) ? UICameraTf.GetComponent<Camera>() : null;
++			if (baseModule == null || baseModule.IsInGamePaused
++				|| AndroidPort.AndroidSetupScreen.IsShowing
++				|| AndroidPort.AndroidTouchOptionsUi.IsModalOpen
++				|| activeTarget == null || uiCam == null)
++			{
++				ResetAndroidTouchDrag();
++				return;
++			}
++
++			int touchCount = Input.touchCount;
++			if (androidTouchFingerId == -1)
++			{
++				for (int i = 0; i < touchCount; i++)
++				{
++					Touch touch = Input.GetTouch(i);
++					if (touch.phase != TouchPhase.Began)
++					{
++						continue;
++					}
++					EventSystem eventSystem = EventSystem.current;
++					if (eventSystem != null && eventSystem.IsPointerOverGameObject(touch.fingerId))
++					{
++						continue;
++					}
++					androidTouchFingerId = touch.fingerId;
++					break;
++				}
++			}
++
++			if (androidTouchFingerId != -1)
++			{
++				bool found = false;
++				Touch activeTouch = default(Touch);
++				for (int j = 0; j < touchCount; j++)
++				{
++					Touch touch = Input.GetTouch(j);
++					if (touch.fingerId == androidTouchFingerId)
++					{
++						activeTouch = touch;
++						found = true;
++						break;
++					}
++				}
++				if (!found || activeTouch.phase == TouchPhase.Ended || activeTouch.phase == TouchPhase.Canceled)
++				{
++					ResetAndroidTouchDrag();
++				}
++				else
++				{
++					Vector3 touchWorld = uiCam.ScreenToWorldPoint(new Vector3(activeTouch.position.x, activeTouch.position.y, 0f));
++					Vector2 delta = new Vector2(
++						touchWorld.x - activeTarget.Transform.position.x,
++						touchWorld.y - activeTarget.Transform.position.y);
++					float dist = delta.magnitude;
++					// Targets sit ~4.0-4.6 world units apart; deadzone 0.35 prevents
++					// accidental misfire while finger rests on the just-hit target, and
++					// scaling by 1/3.2f smoothly stretches the spray line right under
++					// the finger and crosses >0.6 magnitude at ~2.0 units to hit the
++					// next target cleanly!
++					if (dist < 0.35f)
++					{
++						androidTouchAim = Vector3.zero;
++					}
++					else
++					{
++						float mag = Mathf.Clamp01(dist / 3.2f);
++						float invDist = 1f / dist;
++						androidTouchAim = new Vector3(delta.x * invDist * mag, delta.y * invDist * mag, 0f);
++					}
++					androidTouchActive = true;
++				}
++			}
++
++			if (androidTouchActive && vector2.sqrMagnitude < 0.04f && vector3.sqrMagnitude < 0.04f)
++			{
++				aim = androidTouchAim;
++				mouseWasUsed = false;
++			}
++		}
++
++		private void ResetAndroidTouchDrag()
++		{
++			androidTouchFingerId = -1;
++			androidTouchActive = false;
++			androidTouchAim = Vector3.zero;
+ 		}
++#endif
+ 
+ 		public void InitVisual()
+ 		{
+@@ -822,7 +964,23 @@ namespace Reptile
+ 				activeTarget.Ring.localEulerAngles = new Vector3(0f, 0f, 0f);
+ 				player.ui.closeUp.enabled = true;
+ 				RawImage closeUp = player.ui.closeUp;
+-				RenderTexture texture = (closeUpCameraTf.GetComponent<Camera>().targetTexture = new RenderTexture(closeUpCameraTf.GetComponent<Camera>().pixelWidth, closeUpCameraTf.GetComponent<Camera>().pixelHeight, GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormat.D32_SFloat_S8_UInt));
++				Camera closeUpCamera = closeUpCameraTf.GetComponent<Camera>();
++#if UNITY_ANDROID && !UNITY_EDITOR
++				// G6 — same render-target shape as PlayerPhoneCameras (Track 2 /
++				// T2.3): 24-bit depth instead of D32_Float. A 32-bit float depth
++				// buffer forces Adreno's tiled GPU out of AFBC (framebuffer
++				// compression) for the whole surface, and the graffiti close-up
++				// only needs depth to resolve the character puppet behind the
++				// HUD RawImage. enableRandomWrite stays off: the RT is consumed
++				// as a texture by `player.ui.closeUp`, nothing dispatches into it,
++				// and a UAV binding would disable AFBC anyway.
++				RenderTexture texture = new RenderTexture(closeUpCamera.pixelWidth, closeUpCamera.pixelHeight, 24, RenderTextureFormat.Default);
++				texture.name = "GraffitiCloseUpRenderTexture";
++				texture.enableRandomWrite = false;
++				closeUpCamera.targetTexture = texture;
++#else
++				RenderTexture texture = (closeUpCamera.targetTexture = new RenderTexture(closeUpCamera.pixelWidth, closeUpCamera.pixelHeight, GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormat.D32_SFloat_S8_UInt));
++#endif
+ 				closeUp.texture = texture;
+ 				closeUpCameraTf.position = gSpot.transform.position + gSpot.transform.forward * 2.3f;
+ 				closeUpCameraTf.rotation = Quaternion.LookRotation(gSpot.transform.forward * -1f);
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/InputSelectionRowController.cs b/Assets/Scripts/Assembly-CSharp/Reptile/InputSelectionRowController.cs
-index 6a2850250..5638295f7 100644
+index 6a28502..5638295 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/InputSelectionRowController.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/InputSelectionRowController.cs
 @@ -182,7 +182,16 @@ namespace Reptile
@@ -1142,7 +1504,7 @@ index 6a2850250..5638295f7 100644
  		}
  
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/InputSettings.cs b/Assets/Scripts/Assembly-CSharp/Reptile/InputSettings.cs
-index a551807bc..1a77a7b25 100644
+index a551807..1a77a7b 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/InputSettings.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/InputSettings.cs
 @@ -7,10 +7,27 @@ namespace Reptile
@@ -1343,8 +1705,27 @@ index a551807bc..1a77a7b25 100644
 +		}
  	}
  }
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/OptionsMenu.cs b/Assets/Scripts/Assembly-CSharp/Reptile/OptionsMenu.cs
+index e15279c..ddb9438 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/OptionsMenu.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/OptionsMenu.cs
+@@ -277,6 +277,14 @@ namespace Reptile
+ 
+ 		private void UpdateInput()
+ 		{
++#if UNITY_ANDROID
++			// Phase 5: the Touch Controls modal owns gamepad input while open.
++			if (Reptile.AndroidPort.AndroidTouchOptionsUi.IsModalOpen
++				|| Reptile.AndroidPort.AndroidTouchOptionsUi.ConsumedInputThisFrame)
++			{
++				return;
++			}
++#endif
+ 			if (!currentActiveOptionsMenuTab.IsShowingAnimation)
+ 			{
+ 				if (gameInput.GetButtonNew(45))
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/OptionsMenuInputTab.cs b/Assets/Scripts/Assembly-CSharp/Reptile/OptionsMenuInputTab.cs
-index 0476a6cc6..7fdf49136 100644
+index 0476a6c..7fdf491 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/OptionsMenuInputTab.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/OptionsMenuInputTab.cs
 @@ -578,7 +578,10 @@ namespace Reptile
@@ -1359,8 +1740,90 @@ index 0476a6cc6..7fdf49136 100644
  			}
  		}
  
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/PauseMenu.cs b/Assets/Scripts/Assembly-CSharp/Reptile/PauseMenu.cs
+index b53ce71..9934855 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/PauseMenu.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/PauseMenu.cs
+@@ -143,7 +143,52 @@ namespace Reptile
+ 			resolutionBaseUsedForMiniMap = resolution;
+ 			int width = (int)((float)resolutionBaseUsedForMiniMap.width / 2.6966f);
+ 			int height = (int)((float)resolutionBaseUsedForMiniMap.height / 1.7308f);
++			// G6 — a resolution change (or a re-init) used to leak the previous
++			// colour+depth surface: the old RT was never released. Detach it from
++			// the map camera first (the camera keeps its target across the options
++			// menu) and then release + destroy it before allocating the new one.
++			ReleaseMinimapRenderTexture();
++#if UNITY_ANDROID && !UNITY_EDITOR
++			// G6 — 24-bit depth instead of D32_Float, exactly like the phone
++			// viewfinder (PlayerPhoneCameras, Track 2 / T2.3): a 32-bit float
++			// depth buffer disables Adreno's AFBC compression for the whole
++			// surface. The minimap only needs depth to resolve the 3D map meshes.
++			minimapHighresTexture = new RenderTexture(width, height, 24, RenderTextureFormat.Default);
++			minimapHighresTexture.name = "PauseMinimapRenderTexture";
++			minimapHighresTexture.enableRandomWrite = false;
++			minimapHighresTexture.Create();
++#else
+ 			minimapHighresTexture = new RenderTexture(width, height, GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormat.D32_SFloat_S8_UInt);
++#endif
++		}
++
++		/// <summary>
++		/// G6 — releases the current minimap render texture (if any). The map
++		/// camera is detached first so it can never render into a released
++		/// surface, and the RawImage reference is cleared so the UI cannot sample
++		/// a destroyed texture.
++		/// </summary>
++		private void ReleaseMinimapRenderTexture()
++		{
++			if (minimapHighresTexture == null)
++			{
++				return;
++			}
++			if (mapControllerInstance != null)
++			{
++				Camera mapCamera = mapControllerInstance.Camera;
++				if (mapCamera != null && mapCamera.targetTexture == minimapHighresTexture)
++				{
++					mapCamera.targetTexture = null;
++				}
++			}
++			if (minimapDisplay != null && minimapDisplay.texture == minimapHighresTexture)
++			{
++				minimapDisplay.texture = null;
++			}
++			minimapHighresTexture.Release();
++			UnityEngine.Object.Destroy(minimapHighresTexture);
++			minimapHighresTexture = null;
+ 		}
+ 
+ 		public void QuitCurrentGame()
+@@ -180,6 +225,10 @@ namespace Reptile
+ 			{
+ 				uIManager.AbsolutePopIfPresent(this);
+ 			}
++			// G6 — the pause menu owns a full-resolution minimap render target.
++			// Destroying the menu without releasing it leaked a colour+depth
++			// surface for every pause menu that was ever created.
++			ReleaseMinimapRenderTexture();
+ 			gameInput = null;
+ 			baseModule = null;
+ 			uIManager = null;
+@@ -189,10 +238,11 @@ namespace Reptile
+ 
+ 		private void Update()
+ 		{
+-			if (showMinimap)
++			if (!showMinimap || mapControllerInstance == null)
+ 			{
+-				UpdateMapController();
++				return;
+ 			}
++			UpdateMapController();
+ 		}
+ 
+ 		protected override void HandlePressedBackButton()
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/RewiredControllerHandler.cs b/Assets/Scripts/Assembly-CSharp/Reptile/RewiredControllerHandler.cs
-index 143f1409b..6d850d4ad 100644
+index 143f140..6d850d4 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/RewiredControllerHandler.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/RewiredControllerHandler.cs
 @@ -199,6 +199,10 @@ namespace Reptile
@@ -1393,7 +1856,7 @@ index 143f1409b..6d850d4ad 100644
  				return null;
  			}
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/RewiredStructUtility.cs b/Assets/Scripts/Assembly-CSharp/Reptile/RewiredStructUtility.cs
-index 1afc3bff3..adffe2366 100644
+index 1afc3bf..adffe23 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/RewiredStructUtility.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/RewiredStructUtility.cs
 @@ -11,7 +11,19 @@ namespace Reptile
@@ -1553,7 +2016,7 @@ index 1afc3bff3..adffe2366 100644
  		}
  
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/SettingsData.cs b/Assets/Scripts/Assembly-CSharp/Reptile/SettingsData.cs
-index 54ed6d594..6221c95ea 100644
+index 54ed6d5..6221c95 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/SettingsData.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/SettingsData.cs
 @@ -4,7 +4,12 @@ namespace Reptile

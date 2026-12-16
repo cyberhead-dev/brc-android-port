@@ -20,6 +20,19 @@ Shader "ProBuilder/Standard Vertex Color" {
         CGPROGRAM
         #pragma surface surf Standard fullforwardshadows exclude_path:deferred exclude_path:prepass nometa noforwardadd
         #pragma target 3.0
+        #pragma skip_variants POINT SPOT POINT_COOKIE DIRECTIONAL_COOKIE DYNAMICLIGHTMAP_ON DIRLIGHTMAP_COMBINED LIGHTMAP_SHADOW_MIXING FOG_LINEAR FOG_EXP FOG_EXP2
+        // G1 (2026-12-14 opt-w2): strip the provably-dead multi_compile_fwdbase
+        // keyword cross product. KEPT: DIRECTIONAL, SHADOWS_SCREEN, LIGHTMAP_ON,
+        // SHADOWS_SHADOWMASK, LOD_FADE_CROSSFADE, INSTANCING_ON, _BRC_EMISSION -- and
+        // also VERTEXLIGHT_ON / LIGHTPROBE_SH, because the generated Standard lighting
+        // for a surface shader genuinely consumes vertex lights (ForceVertex stage point
+        // lights) and probe SH; stripping those WOULD change shading.
+        // STRIPPED (already dead in this project): POINT/SPOT/POINT_COOKIE/
+        // DIRECTIONAL_COOKIE (noforwardadd -> no ForwardAdd pass exists) and
+        // DYNAMICLIGHTMAP_ON / DIRLIGHTMAP_COMBINED / LIGHTMAP_SHADOW_MIXING / FOG_*
+        // (GraphicsSettings already strips them; listed so the intent cannot regress).
+        // SHADOWS_DEPTH / SHADOWS_CUBE are NOT skipped: the generated ShadowCaster pass
+        // uses them (`multi_compile_shadowcaster`).
 
         sampler2D _MainTex;
         fixed4 _Color;
@@ -46,3 +59,6 @@ Shader "ProBuilder/Standard Vertex Color" {
 // retained by the project's GraphicsSettings custom lightmap stripping
 // (Baked Non-Directional + Baked Shadowmask). This comment busts Unity's
 // per-source shader build cache so the Android payload recompiles with them.
+// 2026-12-14 opt-w2: G1 skip_variants (surface shader; VERTEXLIGHT_ON/LIGHTPROBE_SH kept)
+//   (cache-bust: forces Unity to recompile this source instead of
+//   reusing the per-source cached payload.)

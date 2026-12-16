@@ -1,5 +1,5 @@
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/APlatform.cs b/Assets/Scripts/Assembly-CSharp/Reptile/APlatform.cs
-index be0e60c61..34ac73613 100644
+index be0e60c..34ac736 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/APlatform.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/APlatform.cs
 @@ -74,7 +74,11 @@ namespace Reptile
@@ -14,8 +14,22 @@ index be0e60c61..34ac73613 100644
  		}
  
  		public AGameDebug CreateDebugInstanceForPlatform(BaseModule baseModule, SaveManager saveManager, GameInput gameInput, UIManager uIManager)
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/AuthenticationListener.cs b/Assets/Scripts/Assembly-CSharp/Reptile/AuthenticationListener.cs
+index d503e76..1bd016f 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/AuthenticationListener.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/AuthenticationListener.cs
+@@ -1,3 +1,4 @@
++#if !UNITY_ANDROID
+ using Galaxy.Api;
+ 
+ namespace Reptile
+@@ -34,3 +35,4 @@ namespace Reptile
+ 		}
+ 	}
+ }
++#endif
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/Bootstrap.cs b/Assets/Scripts/Assembly-CSharp/Reptile/Bootstrap.cs
-index f4b177f21..193b89180 100644
+index f4b177f..193b891 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/Bootstrap.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/Bootstrap.cs
 @@ -47,6 +47,9 @@ namespace Reptile
@@ -121,10 +135,28 @@ index f4b177f21..193b89180 100644
  	}
  }
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/Core.cs b/Assets/Scripts/Assembly-CSharp/Reptile/Core.cs
-index bcc9c0c9f..855d14c1c 100644
+index bcc9c0c..205f1b5 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/Core.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/Core.cs
-@@ -252,7 +252,14 @@ namespace Reptile
+@@ -133,6 +133,17 @@ namespace Reptile
+ 
+ 		private int currentScreenHeight;
+ 
++#if UNITY_ANDROID && !UNITY_EDITOR
++		/// <summary>
++		/// CORE-1: next <c>Time.unscaledTime</c> at which the Android player may
++		/// re-read the screen size. Android only reports a resolution change on
++		/// rotation, multi-window or display-mode changes, so a 0.5 s poll is
++		/// more than enough — and it keeps three native property reads plus a
++		/// managed event dispatch off the per-frame path.
++		/// </summary>
++		private float androidNextScreenSizeCheckTime;
++#endif
++
+ 		public Assets Assets => assets;
+ 
+ 		public SaveManager SaveManager => saveManager;
+@@ -252,7 +263,14 @@ namespace Reptile
  
  		private void SetApplicationParameters()
  		{
@@ -139,7 +171,7 @@ index bcc9c0c9f..855d14c1c 100644
  		}
  
  		private void CreateSubSystems()
-@@ -277,7 +284,12 @@ namespace Reptile
+@@ -277,7 +295,12 @@ namespace Reptile
  		{
  			OnUpdate += () =>
  			{
@@ -153,7 +185,7 @@ index bcc9c0c9f..855d14c1c 100644
  			};
  		}
  
-@@ -406,6 +418,9 @@ namespace Reptile
+@@ -406,6 +429,9 @@ namespace Reptile
  
  		private void OnApplicationPause(bool pause)
  		{
@@ -163,7 +195,7 @@ index bcc9c0c9f..855d14c1c 100644
  			if (isCoreInitialized)
  			{
  				if (pause)
-@@ -450,7 +465,18 @@ namespace Reptile
+@@ -450,7 +476,18 @@ namespace Reptile
  		{
  			try
  			{
@@ -183,7 +215,7 @@ index bcc9c0c9f..855d14c1c 100644
  				WriteToSaveFiles();
  			}
  			catch (Exception exception)
-@@ -460,6 +486,18 @@ namespace Reptile
+@@ -460,6 +497,18 @@ namespace Reptile
  			}
  			finally
  			{
@@ -202,7 +234,7 @@ index bcc9c0c9f..855d14c1c 100644
  				DestroySubSystems();
  			}
  		}
-@@ -484,6 +522,40 @@ namespace Reptile
+@@ -484,6 +533,40 @@ namespace Reptile
  			}
  			Debug.Log("Flushing save files...");
  			SaveAllPlayerFiles();
@@ -243,7 +275,7 @@ index bcc9c0c9f..855d14c1c 100644
  			_ = DateTime.Now + TimeSpan.FromSeconds(15.0);
  			_ = DateTime.Now;
  			while (platform.Storage.IsAnyTransactionPending || platform.Storage.IsSaving || saveManager.IsSaving)
-@@ -494,6 +566,10 @@ namespace Reptile
+@@ -494,6 +577,10 @@ namespace Reptile
  					throw new Exception("Could not finish saving to safe file, the thread was aborted prematurely!");
  				}
  			}
@@ -254,7 +286,7 @@ index bcc9c0c9f..855d14c1c 100644
  		}
  
  		internal void ReturnToIntroFromThread(string errorMessage)
-@@ -511,8 +587,12 @@ namespace Reptile
+@@ -511,8 +598,12 @@ namespace Reptile
  			{
  				yield break;
  			}
@@ -267,7 +299,7 @@ index bcc9c0c9f..855d14c1c 100644
  			while (platform.Storage.IsAnyTransactionPending || platform.Storage.IsSaving || saveManager.IsSaving)
  			{
  				bool flag = false;
-@@ -520,6 +600,13 @@ namespace Reptile
+@@ -520,6 +611,13 @@ namespace Reptile
  				{
  					break;
  				}
@@ -281,8 +313,67 @@ index bcc9c0c9f..855d14c1c 100644
  				yield return null;
  			}
  		}
+@@ -655,6 +753,16 @@ namespace Reptile
+ 
+ 		private void DetectScreenSizeChange()
+ 		{
++#if UNITY_ANDROID && !UNITY_EDITOR
++			// CORE-1: throttle to 2 Hz (immediate on the first call). The first
++			// check still runs because androidNextScreenSizeCheckTime starts at 0
++			// and Time.unscaledTime >= 0 on the boot frame.
++			if (Time.unscaledTime < androidNextScreenSizeCheckTime)
++			{
++				return;
++			}
++			androidNextScreenSizeCheckTime = Time.unscaledTime + 0.5f;
++#endif
+ 			if (currentScreenWidth != Screen.width || currentScreenHeight != Screen.height)
+ 			{
+ 				if (OnScreenSizeChanged != null)
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/DownloadableContentGogGalaxy.cs b/Assets/Scripts/Assembly-CSharp/Reptile/DownloadableContentGogGalaxy.cs
+index f050fb8..cfa06a4 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/DownloadableContentGogGalaxy.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/DownloadableContentGogGalaxy.cs
+@@ -1,3 +1,4 @@
++#if !UNITY_ANDROID
+ using System.Collections;
+ 
+ namespace Reptile
+@@ -26,3 +27,4 @@ namespace Reptile
+ 		}
+ 	}
+ }
++#endif
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GalaxyListenersUtility.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GalaxyListenersUtility.cs
+index 95bd9f7..eaefaaf 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/GalaxyListenersUtility.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/GalaxyListenersUtility.cs
+@@ -1,3 +1,4 @@
++#if !UNITY_ANDROID
+ using System;
+ 
+ namespace Reptile
+@@ -22,3 +23,4 @@ namespace Reptile
+ 		}
+ 	}
+ }
++#endif
+diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyDLCManager.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyDLCManager.cs
+index 5a4c70e..c0a0ea5 100644
+--- a/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyDLCManager.cs
++++ b/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyDLCManager.cs
+@@ -1,3 +1,4 @@
++#if !UNITY_ANDROID
+ using System.Collections.Generic;
+ using Galaxy.Api;
+ 
+@@ -33,3 +34,4 @@ namespace Reptile
+ 		}
+ 	}
+ }
++#endif
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyManager.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyManager.cs
-index 2cd0f0674..43b0d5d9a 100644
+index 2cd0f06..43b0d5d 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyManager.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyManager.cs
 @@ -1,4 +1,6 @@
@@ -307,64 +398,8 @@ index 2cd0f0674..43b0d5d9a 100644
 +#endif
  	}
  }
-diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/AuthenticationListener.cs b/Assets/Scripts/Assembly-CSharp/Reptile/AuthenticationListener.cs
-index d503e7674..1bd016f28 100644
---- a/Assets/Scripts/Assembly-CSharp/Reptile/AuthenticationListener.cs
-+++ b/Assets/Scripts/Assembly-CSharp/Reptile/AuthenticationListener.cs
-@@ -1,3 +1,4 @@
-+#if !UNITY_ANDROID
- using Galaxy.Api;
- 
- namespace Reptile
-@@ -34,3 +35,4 @@ namespace Reptile
- 		}
- 	}
- }
-+#endif
-diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/DownloadableContentGogGalaxy.cs b/Assets/Scripts/Assembly-CSharp/Reptile/DownloadableContentGogGalaxy.cs
-index f050fb854..cfa06a40b 100644
---- a/Assets/Scripts/Assembly-CSharp/Reptile/DownloadableContentGogGalaxy.cs
-+++ b/Assets/Scripts/Assembly-CSharp/Reptile/DownloadableContentGogGalaxy.cs
-@@ -1,3 +1,4 @@
-+#if !UNITY_ANDROID
- using System.Collections;
- 
- namespace Reptile
-@@ -26,3 +27,4 @@ namespace Reptile
- 		}
- 	}
- }
-+#endif
-diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GalaxyListenersUtility.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GalaxyListenersUtility.cs
-index 95bd9f7a8..eaefaaf98 100644
---- a/Assets/Scripts/Assembly-CSharp/Reptile/GalaxyListenersUtility.cs
-+++ b/Assets/Scripts/Assembly-CSharp/Reptile/GalaxyListenersUtility.cs
-@@ -1,3 +1,4 @@
-+#if !UNITY_ANDROID
- using System;
- 
- namespace Reptile
-@@ -22,3 +23,4 @@ namespace Reptile
- 		}
- 	}
- }
-+#endif
-diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyDLCManager.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyDLCManager.cs
-index 5a4c70eeb..c0a0ea556 100644
---- a/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyDLCManager.cs
-+++ b/Assets/Scripts/Assembly-CSharp/Reptile/GogGalaxyDLCManager.cs
-@@ -1,3 +1,4 @@
-+#if !UNITY_ANDROID
- using System.Collections.Generic;
- using Galaxy.Api;
- 
-@@ -33,3 +34,4 @@ namespace Reptile
- 		}
- 	}
- }
-+#endif
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GogServicesConnectionStateListener.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GogServicesConnectionStateListener.cs
-index d0000e41a..e70109104 100644
+index d0000e4..e701091 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/GogServicesConnectionStateListener.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/GogServicesConnectionStateListener.cs
 @@ -1,3 +1,4 @@
@@ -378,7 +413,7 @@ index d0000e41a..e70109104 100644
  }
 +#endif
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/PlatformGogGalaxy.cs b/Assets/Scripts/Assembly-CSharp/Reptile/PlatformGogGalaxy.cs
-index 4e9550bed..8fa155da6 100644
+index 4e9550b..8fa155d 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/PlatformGogGalaxy.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/PlatformGogGalaxy.cs
 @@ -1,3 +1,4 @@
@@ -392,7 +427,7 @@ index 4e9550bed..8fa155da6 100644
  }
 +#endif
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/UserGogGalaxy.cs b/Assets/Scripts/Assembly-CSharp/Reptile/UserGogGalaxy.cs
-index 0fe76c4f8..4f5e1daab 100644
+index 0fe76c4..4f5e1da 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/UserGogGalaxy.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/UserGogGalaxy.cs
 @@ -1,3 +1,4 @@
@@ -406,7 +441,7 @@ index 0fe76c4f8..4f5e1daab 100644
  }
 +#endif
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/UserIdGogGalaxy.cs b/Assets/Scripts/Assembly-CSharp/Reptile/UserIdGogGalaxy.cs
-index c334afc2d..c7470c69c 100644
+index c334afc..c7470c6 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/UserIdGogGalaxy.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/UserIdGogGalaxy.cs
 @@ -1,3 +1,4 @@

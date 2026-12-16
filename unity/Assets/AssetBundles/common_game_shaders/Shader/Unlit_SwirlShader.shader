@@ -99,8 +99,14 @@ Shader "Unlit/SwirlShader" {
                 float2 lr = i.lr;
                 float phase = cos(dot(lr * p, float2(1.0, 1.0))) * 10.97 + _ColorOffset;
                 float wrapped = phase >= -phase ? frac(abs(phase)) : -frac(abs(phase));
-                float3 pal = tex2D(_ColorTex, float2(wrapped, _PaletteIndex)).rgb;
-                float alpha = tex2D(_MainTex, i.uv).a;
+                // G2 (2026-12-14 opt-w2): only the final palette/alpha fetch narrows
+                // to half. The palette lookup is an LDR ramp (8-bit channels are
+                // exactly representable in fp16) and the sprite alpha is 8-bit, so
+                // this is bit-identical on GLES3/Vulkan. The 18-iteration warp, the
+                // cosine phase and the palette wrap coordinate stay float — they
+                // decide WHICH texel is sampled and must not lose precision.
+                half3 pal = (half3)tex2D(_ColorTex, float2(wrapped, _PaletteIndex)).rgb;
+                half alpha = (half)tex2D(_MainTex, i.uv).a;
                 return fixed4(pal, alpha);
             }
             ENDCG
@@ -112,3 +118,6 @@ Shader "Unlit/SwirlShader" {
 // retained by the project's GraphicsSettings custom lightmap stripping
 // (Baked Non-Directional + Baked Shadowmask). This comment busts Unity's
 // per-source shader build cache so the Android payload recompiles with them.
+// 2026-12-14 opt-w2: G2 half final palette + alpha fetch
+//   (cache-bust: forces Unity to recompile this source instead of
+//   reusing the per-source cached payload.)
