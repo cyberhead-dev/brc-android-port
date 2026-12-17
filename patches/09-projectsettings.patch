@@ -201,7 +201,7 @@ index 6e98dd8..4b97cbd 100644
    m_QueriesStartInColliders: 1
    m_CallbacksOnDisable: 1
 diff --git a/ProjectSettings/ProjectSettings.asset b/ProjectSettings/ProjectSettings.asset
-index 46405b0..8d89250 100644
+index 46405b0..01968e2 100644
 --- a/ProjectSettings/ProjectSettings.asset
 +++ b/ProjectSettings/ProjectSettings.asset
 @@ -2,20 +2,16 @@
@@ -312,7 +312,7 @@ index 46405b0..8d89250 100644
 +    iPhone: 0
 +    tvOS: 0
 +  overrideDefaultApplicationIdentifier: 1
-+  AndroidBundleVersionCode: 2
++  AndroidBundleVersionCode: 3
 +  AndroidMinSdkVersion: 24
 +  AndroidTargetSdkVersion: 33
    AndroidPreferredInstallLocation: 0

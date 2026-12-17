@@ -74,24 +74,25 @@ are not supported (different bundle layout).
 
 ## 2. Download and verify the release
 
-Grab **`brc-android-v1.1.0.apk`** plus **one** converter zip from the **Releases** page:
+Grab **`brc-android-v1.1.1.apk`** plus **one** converter zip from the **Releases** page:
 
 | File | Size | Python needed? | Purpose |
 |---|---:|:---:|---|
-| **`brc-android-v1.1.0.apk`** | **~27.8 MiB** | — | Thin player (`versionCode 2`) — install on the Android device |
+| **`brc-android-v1.1.1.apk`** | **~27.8 MiB** | — | Thin player (`versionCode 3`) — install on the Android device |
 | **`brc-android-convert-1.2.0-<platform>.zip`** (`win64`, `linux-x86_64`, `macos-x86_64`) | **27–51 MiB** | **No** | **Recommended** self-contained executable + bundled donor pack — unzip and run |
 | `brc-android-convert-1.2.0.zip` | **~5.4 MiB** | **Yes (3.11+)** | Smaller cross-platform Python source + `run-converter` launchers + donor pack (installs 5 deps into a local `.venv` on first run) |
 | `brc-android-donor-pack.zip` | **5.27 MiB** | — | Standalone engine-shader pack (`abi 855d139bfe5014e3`, already inside every converter zip above) |
 | `SHA256SUMS.txt` | — | — | Checksums for all of the above |
 
 > A file named `…-DEBUG-STAGING-DO-NOT-PUBLISH.apk` is an **internal staging
-> build**, not a release. Only install `brc-android-v1.1.0.apk` from the official
+> build**, not a release. Only install `brc-android-v1.1.1.apk` from the official
 > Releases page, and verify its checksum.
 
-> **Upgrading from v1.0.0?** Install `brc-android-v1.1.0.apk` directly over
-> v1.0.0 — all saves and all 85 imported bundles are preserved with **zero
+> **Upgrading from v1.1.0 or v1.0.0?** Install `brc-android-v1.1.1.apk` directly
+> over it — all saves and all 85 imported bundles are preserved with **zero
 > re-conversion or re-import** (`common_game_shaders` updates automatically from
-> inside the APK; the v1.0.0 shader ABI `56aec816bd002be3` remains accepted).
+> inside the APK; the shader ABI stays `855d139bfe5014e3` and the v1.0.0 shader
+> ABI `56aec816bd002be3` remains accepted).
 
 ### Verify checksums
 
@@ -248,7 +249,7 @@ brc-android-convert --gog "/path/to/Bomb Rush Cyberfunk" --out ./converted --ver
 
 ### 4.1 Install the APK
 
-Copy `brc-android-v1.1.0.apk` to the device and open it (or `adb install`).
+Copy `brc-android-v1.1.1.apk` to the device and open it (or `adb install`).
 You may need to allow "Install unknown apps" for your file manager.
 
 The APK requests exactly **one** permission: `VIBRATE`. No internet, no storage.
@@ -349,10 +350,12 @@ Notes:
 
 **Optional touch controls:** **Options → Game → Touch Controls** configures the
 on-screen overlay (`TOUCH OVERLAY: AUTO / ALWAYS ON / OFF`, `WITH CONTROLLER:
-DISABLE TOUCH / ALLOW TOUCH`, opacity, size, look sensitivity). Graffiti also
-supports **direct touchscreen line-dragging** — drag directly across spray nodes
-like PC mouse movement, even when the touch overlay is off or a controller is
-connected.
+DISABLE TOUCH / ALLOW TOUCH`, opacity, size, look sensitivity). Graffiti
+supports **two touch inputs**: drag directly across spray nodes like PC mouse
+movement (even when the touch overlay is off or a controller is connected), or
+steer with the compact bottom-left **Graffiti stick**. The gameplay touch
+overlay has no separate WALK button — analog stick tilt already controls
+walk/run speed (the physical gamepad **L3** walk modifier is unchanged).
 
 ---
 
@@ -442,14 +445,14 @@ untouched. A plain uninstall does not.
 
 ## 9. Updating
 
-### Upgrading from v1.0.0
+### Upgrading from v1.1.0 or v1.0.0
 
-Install **`brc-android-v1.1.0.apk`** directly over v1.0.0. The same release
-signing key (`CN=BRC Android Release`) installs in place and **all saves and all
-85 imported bundles are preserved with zero re-conversion or re-import**.
-`common_game_shaders` updates automatically from inside the APK; the v1.0.0
-shader ABI `56aec816bd002be3` remains accepted alongside v1.1.0's
-`855d139bfe5014e3`.
+Install **`brc-android-v1.1.1.apk`** directly over v1.1.0 or v1.0.0. The same
+release signing key (`CN=BRC Android Release`) installs in place and **all saves
+and all 85 imported bundles are preserved with zero re-conversion or re-import**
+(`versionCode 3`, `versionName 1.0.20385`). `common_game_shaders` updates
+automatically from inside the APK; the shader ABI stays `855d139bfe5014e3` and
+the v1.0.0 shader ABI `56aec816bd002be3` remains accepted.
 
 ### Updating the APK
 
@@ -495,7 +498,7 @@ The asset validation failed. Check:
 
 If you converted with an older converter, `shaderAbiVersion` will differ and
 the player refuses the set — reconvert with `brc-android-convert` **1.2.0**
-(the v1.1.0 converter zips already embed the refreshed donor pack,
+(the 1.2.0 converter zips already embed the refreshed donor pack,
 `abi 855d139bfe5014e3`).
 
 ### Converter says "donor pack not found"
@@ -525,7 +528,7 @@ A shader was not resolved. Causes:
   official APK with `--apk`:
 
   ```bash
-  ./run-converter.sh --gog ... --out ... --apk ./brc-android-v1.1.0.apk --verify
+  ./run-converter.sh --gog ... --out ... --apk ./brc-android-v1.1.1.apk --verify
   ```
 
 - The asset set is stale relative to the APK. Reconvert with 1.2.0 and

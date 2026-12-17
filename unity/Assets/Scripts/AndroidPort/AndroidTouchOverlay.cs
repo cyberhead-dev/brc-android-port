@@ -26,9 +26,10 @@ namespace Reptile.AndroidPort
 	/// Context modes (one group visible at a time):
 	///   Gameplay  — floating left stick, right camera pad (direct pixel orbit),
 	///               JUMP/BOOST/SLIDE, TRICK 1/2/3, SPRAY, STYLE, top
-	///               PAUSE/PHONE/DANCE/WALK.
+	///               PAUSE/PHONE/DANCE.
 	///   Graffiti  — direct finger line-dragging across the spray targets
-	///               (handled by GraffitiGame) + top-right CANCEL pill.
+	///               (handled by GraffitiGame) + compact bottom-left stick
+	///               (moveX/moveY) + top-right CANCEL pill.
 	///   Phone     — D-Pad + SELECT/BACK/REMOVE/CLOSE.
 	///   Sequence  — subtle SKIP pill (hold menuSkip=64 + tap menuConfirm=2).
 	///   Menu      — tiny top-left BACK pill (menuCancel=3); native Unity UI
@@ -163,6 +164,111 @@ namespace Reptile.AndroidPort
 				s_instance.SuspendInputsAndHide();
 				s_instance.context = TouchContext.None;
 			}
+		}
+
+		/// <summary>
+		/// Deterministic touch exclusion for GraffitiGame's raw touch polling:
+		/// returns true when <paramref name="fingerId"/> is owned by an active
+		/// overlay widget or <paramref name="screenPosition"/> lies inside an
+		/// active stick, camera pad or button. Zero-GC; returns false while the
+		/// overlay is not built or hidden.
+		/// </summary>
+		public static bool IsTouchCapturedByOverlay(int fingerId, Vector2 screenPosition)
+		{
+			AndroidTouchOverlay overlay = s_instance;
+			if (overlay == null || !overlay.built || overlay.visibleContext == TouchContext.None)
+			{
+				return false;
+			}
+			TouchStickWidget[] sticks = overlay.stickArray;
+			for (int i = 0; i < sticks.Length; i++)
+			{
+				TouchStickWidget widget = sticks[i];
+				if (widget == null || !widget.isActiveAndEnabled || !widget.gameObject.activeInHierarchy)
+				{
+					continue;
+				}
+				if (widget.PointerId == fingerId
+					|| RectTransformUtility.RectangleContainsScreenPoint((RectTransform)widget.transform, screenPosition, null))
+				{
+					return true;
+				}
+			}
+			TouchCameraPadWidget[] pads = overlay.cameraPadArray;
+			for (int i = 0; i < pads.Length; i++)
+			{
+				TouchCameraPadWidget widget = pads[i];
+				if (widget == null || !widget.isActiveAndEnabled || !widget.gameObject.activeInHierarchy)
+				{
+					continue;
+				}
+				if (widget.PointerId == fingerId
+					|| RectTransformUtility.RectangleContainsScreenPoint((RectTransform)widget.transform, screenPosition, null))
+				{
+					return true;
+				}
+			}
+			TouchButtonWidget[] buttons = overlay.buttonArray;
+			for (int i = 0; i < buttons.Length; i++)
+			{
+				TouchButtonWidget widget = buttons[i];
+				if (widget == null || !widget.isActiveAndEnabled || !widget.gameObject.activeInHierarchy)
+				{
+					continue;
+				}
+				if (widget.PointerId == fingerId
+					|| RectTransformUtility.RectangleContainsScreenPoint((RectTransform)widget.transform, screenPosition, null))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Returns true when <paramref name="fingerId"/> is currently owned by an
+		/// active overlay widget (stick, camera pad or button), regardless of
+		/// where the finger has dragged to. Zero-GC; returns false while the
+		/// overlay is not built or hidden.
+		/// </summary>
+		public static bool IsFingerOwnedByOverlay(int fingerId)
+		{
+			AndroidTouchOverlay overlay = s_instance;
+			if (overlay == null || !overlay.built || overlay.visibleContext == TouchContext.None)
+			{
+				return false;
+			}
+			TouchStickWidget[] sticks = overlay.stickArray;
+			for (int i = 0; i < sticks.Length; i++)
+			{
+				TouchStickWidget widget = sticks[i];
+				if (widget != null && widget.isActiveAndEnabled && widget.gameObject.activeInHierarchy
+					&& widget.PointerId == fingerId)
+				{
+					return true;
+				}
+			}
+			TouchCameraPadWidget[] pads = overlay.cameraPadArray;
+			for (int i = 0; i < pads.Length; i++)
+			{
+				TouchCameraPadWidget widget = pads[i];
+				if (widget != null && widget.isActiveAndEnabled && widget.gameObject.activeInHierarchy
+					&& widget.PointerId == fingerId)
+				{
+					return true;
+				}
+			}
+			TouchButtonWidget[] buttons = overlay.buttonArray;
+			for (int i = 0; i < buttons.Length; i++)
+			{
+				TouchButtonWidget widget = buttons[i];
+				if (widget != null && widget.isActiveAndEnabled && widget.gameObject.activeInHierarchy
+					&& widget.PointerId == fingerId)
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 
 		/// <summary>
@@ -474,8 +580,9 @@ namespace Reptile.AndroidPort
 		/// virtual camera axes BEFORE gameplay polls them this frame.
 		/// Gameplay uses direct pixel-delta orbit input (mouse-orbit path via
 		/// <see cref="IsTouchCameraOrbitActive"/>); Graffiti has no camera pad
-		/// (direct finger line-dragging is handled by GraffitiGame), so the
-		/// camera axes stay zeroed while the Graffiti group is active.
+		/// either (it supports both direct finger line-dragging handled by
+		/// GraffitiGame and its compact bottom-left stick), so the camera axes
+		/// stay zeroed while the Graffiti group is active.
 		/// </summary>
 		private void TickCameraFrame()
 		{
@@ -1034,8 +1141,6 @@ namespace Reptile.AndroidPort
 				new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -20f));
 			CreateButton(topLeft, "Dance", "DANCE", TRInputId.dance, true, 140f, 58f,
 				new Vector2(0f, 1f), CornerOffset(new Vector2(0f, 1f), 80f, 31f), AndroidTouchSprites.AccentMagenta, 22f);
-			CreateButton(topLeft, "Walk", "WALK", TRInputId.walk, true, 140f, 58f,
-				new Vector2(0f, 1f), CornerOffset(new Vector2(0f, 1f), 80f, 94f), AndroidTouchSprites.AccentWhite, 22f);
 
 			RectTransform right = CreateCluster("GameplayRightCluster", group,
 				new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-30f, 26f));
@@ -1061,9 +1166,11 @@ namespace Reptile.AndroidPort
 		private void BuildGraffitiGroup(RectTransform group)
 		{
 			// Direct finger line-dragging across the spray targets is handled by
-			// GraffitiGame itself (raw touch polling), so the Graffiti group only
-			// exposes the top-right CANCEL pill. No stick, camera pad or SPRAY
-			// button overlays the spray canvas.
+			// GraffitiGame itself (raw touch polling), and the compact bottom-left
+			// stick lets the player aim with on-screen stick input as well. The
+			// top-right CANCEL pill is the only other widget; no camera pad or
+			// SPRAY button overlays the spray canvas.
+			CreateStick(group, "StickGraffiti", Vector2.zero, new Vector2(0.17f, 0.31f), AndroidTouchSprites.AccentCyan);
 			RectTransform topRight = CreateCluster("GraffitiCancelCluster", group,
 				new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-24f, -20f));
 			CreateButton(topRight, "Cancel", "CANCEL", TRInputId.GraffitiGameCancel, true, 150f, 60f,

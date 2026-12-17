@@ -77,11 +77,11 @@ CAB identities and the shader ABI before touching anything.
 
 ### 1. Download from [Releases](../../releases)
 
-Grab **`brc-android-v1.1.0.apk`** plus **one** converter zip for your PC:
+Grab **`brc-android-v1.1.1.apk`** plus **one** converter zip for your PC:
 
 | Artifact | Size | Python needed? | What it is |
 |---|---:|:---:|---|
-| **`brc-android-v1.1.0.apk`** | ~27.8 MiB | — | Thin ARM64 player (`versionCode 2`) — **no game data inside** |
+| **`brc-android-v1.1.1.apk`** | ~27.8 MiB | — | Thin ARM64 player (`versionCode 3`) — **no game data inside** |
 | **`brc-android-convert-1.2.0-win64.zip`** *(recommended for Windows)* | ~27 MiB | **No** | Self-contained Windows executable + bundled donor pack — just unzip and run |
 | **`brc-android-convert-1.2.0-linux-x86_64.zip`** *(recommended for Linux)* | ~51 MiB | **No** | Self-contained Linux x86_64 executable + bundled donor pack — just unzip and run |
 | **`brc-android-convert-1.2.0-macos-x86_64.zip`** | ~33 MiB | **No** | Self-contained macOS x86_64 executable + bundled donor pack — just unzip and run (also runs on Apple Silicon via Rosetta 2) |
@@ -95,12 +95,12 @@ certutil -hashfile <file> SHA256                  # Windows
 ```
 
 > Any file whose name contains `DEBUG-STAGING-DO-NOT-PUBLISH` is an internal
-> staging build, not a release. Only install `brc-android-v1.1.0.apk`.
+> staging build, not a release. Only install `brc-android-v1.1.1.apk`.
 >
-> **Upgrading from v1.0.0?** Install `brc-android-v1.1.0.apk` directly over it —
-> all saves and all 85 imported bundles are preserved with **zero re-conversion
-> or re-import** (`common_game_shaders` updates automatically from inside the
-> APK).
+> **Upgrading from v1.1.0 or v1.0.0?** Install `brc-android-v1.1.1.apk` directly
+> over it — all saves and all 85 imported bundles are preserved with **zero
+> re-conversion or re-import** (`common_game_shaders` updates automatically from
+> inside the APK).
 
 ### 2. Convert your GOG copy on your PC
 
@@ -222,17 +222,18 @@ GOG install  ──AssetRipper──▶  unity-project/  ──overlay unity/─
 Transparently: the clean-room trees under `unity/`, the 11-patch Track B patchset
 (`patches/*.patch` against GOG `1.0.20385`, **107 files** — 96 `Assembly-CSharp`
 + 9 `ProjectSettings` + `Packages/manifest.json` +
-`coreAssetBundleCollection.asset` — refreshed for v1.1.0 and verified zero-fuzz
+`coreAssetBundleCollection.asset` — refreshed for v1.1.1 and verified zero-fuzz
 via `./build-from-gog.sh --compile-only` and clean Unity `2021.3.27f1` Android
 compile), `./build-from-gog.sh` (backed by
 `scripts/build-from-gog.sh`), the converter, and all documentation are
 **complete and audited** (29/29 clean-room checks). The remaining release-side
 steps are tracked in `RELEASE_CHECKLIST.md`:
 
-1. **Sign & publish the v1.1.0 APK** — run `./scripts/build-release-apk.sh`
+1. **Sign & publish the v1.1.1 APK** — run `./scripts/build-release-apk.sh`
    interactively with the maintainer's permanent release key (same key as
-   v1.0.0, `CN=BRC Android Release`), test the in-place upgrade over v1.0.0,
-   then push this repository and publish GitHub Release `v1.1.0`.
+   v1.1.0/v1.0.0, `CN=BRC Android Release`), test the in-place upgrade over
+   v1.1.0 / v1.0.0, then push this repository and publish GitHub Release
+   `v1.1.1`.
 2. **`D4-02` clean-install QA** — full uninstall → signed install → first-run
    setup → SAF import → all 8 stages → controller/haptics → save/relaunch on a
    genuinely clean device.
@@ -262,12 +263,16 @@ steps are tracked in `RELEASE_CHECKLIST.md`:
   the 6 `Reptile/Ambient Environment*` shaders eliminate the truck dot-lattice
   and booth flicker; Ultra keeps full `4096 / 4-cascade / 50 m / 8× MSAA`
   quality while tiny-prop and crowd shadow pruning trims GPU cost.
-- **On-screen touch controls + direct-touch Graffiti** — a customizable overlay
+- **On-screen touch controls + dual Graffiti input** — a customizable overlay
   (`TOUCH OVERLAY: AUTO / ALWAYS ON / OFF`, `WITH CONTROLLER: DISABLE TOUCH /
   ALLOW TOUCH`, opacity, size, look sensitivity) under **Options → Game → Touch
-  Controls** alongside Save Backup/Restore; drag directly across spray nodes like
-  PC mouse movement, even when the touch overlay is off or a controller is
-  connected.
+  Controls** alongside Save Backup/Restore. Spray graffiti either by dragging
+  directly across spray nodes like PC mouse movement (even when the touch overlay
+  is off or a controller is connected) or with the compact bottom-left Graffiti
+  stick; the gameplay overlay has no separate WALK button (stick tilt controls
+  walk/run speed, physical gamepad L3 walk is unchanged), and fixed-step touch
+  buttons (JUMP, SLIDE, TRICK 1/2/3, STYLE, DANCE, SPRAY start) deliver to both
+  `Update` and `FixedUpdate` checks.
 - **Split Frame Rate setting** — **Frame Rate** (`60 FPS` / display max) is its
   own row in **Options → Video**, separate from **Resolution**.
 - **`DynamicBone` 120 Hz interpolation** — the stock 60 Hz Verlet solver is left
@@ -279,9 +284,10 @@ steps are tracked in `RELEASE_CHECKLIST.md`:
 - **Thin-APK asset loading** — `common_game_shaders` is loaded straight out of
   the APK (stored uncompressed, ABI `855d139bfe5014e3`; v1.0.0's
   `56aec816bd002be3` remains accepted) and wins over any stale on-device copy.
-- **Zero-reimport in-place upgrade** — `versionCode 2` plus the backward-compatible
-  shader ABI means installing `brc-android-v1.1.0.apk` over v1.0.0 keeps all
-  saves and all 85 imported bundles with no asset re-conversion or re-import.
+- **Zero-reimport in-place upgrade** — `versionCode 3` plus the unchanged
+  backward-compatible shader ABI means installing `brc-android-v1.1.1.apk` over
+  v1.1.0 or v1.0.0 keeps all saves and all 85 imported bundles with no asset
+  re-conversion or re-import.
 - **Atomic saves** — `StorageAndroid` writes temp-file-then-replace with `.bak`
   recovery, so a killed process never corrupts a save.
 - **Zero-permission SAF importer** — `BrcSafImporter.java` +
@@ -295,8 +301,8 @@ steps are tracked in `RELEASE_CHECKLIST.md`:
   Unity Editor** and **without modifying your GOG install**.
 - **5.27 MiB self-contained donor pack** replaces the old 1.09 GiB donor
   directory; auto-discovered next to the package, in the working directory, or
-  in this repository's `release/github-release/`. Refreshed for v1.1.0
-  (`5,529,863 B`, `abi 855d139bfe5014e3`).
+  in this repository's `release/github-release/`. Refreshed for v1.1.0 and
+  unchanged in v1.1.1 (`5,529,863 B`, `abi 855d139bfe5014e3`).
 - **ASTC** transcoding (4×4 for graffiti/UI/normals, 6×6 for world textures,
   lossless `RGBA32` for tiny LUTs) with rebuilt mip chains.
 - `_BRC_EMISSION` keyword sync, GPU-instancing allowlist, and **safe

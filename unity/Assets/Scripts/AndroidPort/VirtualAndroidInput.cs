@@ -11,30 +11,43 @@ namespace Reptile.AndroidPort
 	/// Virtual state only takes effect while <see cref="Enabled"/> is true, so the
 	/// overlay can never interfere with pure gamepad play when it is hidden.
 	///
-	/// Frame-edge lifecycle (Step 1): <see cref="PressButton"/> /
-	/// <see cref="ReleaseButton"/> are one-frame pulses that must survive every
-	/// consumer of the frame they were injected in. Unity runs
-	/// <c>FixedUpdate</c> (0..n) -&gt; <c>Update</c> -&gt; <c>LateUpdate</c> per
-	/// rendered frame, and gameplay polls <c>GetButtonNew</c> /
+	/// Phase-aware edge lifecycle (Update + FixedUpdate): <see cref="PressButton"/> /
+	/// <see cref="ReleaseButton"/> inject edges that must be delivered exactly once
+	/// per consumer phase. Unity runs <c>FixedUpdate</c> (0..n) -&gt; <c>Update</c>
+	/// -&gt; <c>LateUpdate</c> per rendered frame. Touch buttons fire from uGUI
+	/// pointer callbacks during <c>Update</c>, AFTER that frame's <c>FixedUpdate</c>
+	/// has already completed, while gameplay polls <c>GetButtonNew</c> /
 	/// <c>GetButtonUp</c> in BOTH <c>Update</c> (<c>Player.UpdatePlayer</c> via
 	/// <c>WorldHandler.UpdateWorldHandler</c> from <c>Core.OnUpdate</c>, plus
 	/// <c>UIManager.Update.PollForButtonPressed</c>) and <c>FixedUpdate</c>
-	/// (<c>Player.FixedUpdatePlayer</c> via <c>Core.OnFixedUpdate</c>).
+	/// (<c>Player.FixedUpdatePlayer</c> via <c>Core.OnFixedUpdate</c> and
+	/// <c>FixedUpdateAbilities</c>: grind, wallrun, handplant, air/ground tricks,
+	/// air dash, headspin, sit, movestyle switch, slide, dance and spray checks).
+	/// An edge injected during <c>Update</c> therefore has to survive into the
+	/// NEXT frame's <c>FixedUpdate</c> as well as the rest of the current
+	/// <c>Update</c> phase.
+	///
+	/// Two-phase exactly-once delivery: <see cref="GetButtonDown"/> /
+	/// <see cref="GetButtonUp"/> track consumption separately per phase.
+	/// * In <c>FixedUpdate</c> (<c>Time.inFixedTimeStep</c>) the first poll claims
+	///   the edge and records <c>Time.fixedTimeAsDouble</c>. Further polls in the
+	///   SAME fixed step still return true, while any ADDITIONAL fixed step in the
+	///   same rendered frame (e.g. at 30 fps or during a frame hitch) sees the
+	///   differing timestamp and returns false — no double-delivery across steps.
+	/// * In <c>Update</c> / <c>LateUpdate</c> the first poll claims the edge and
+	///   records <c>Time.frameCount</c>. Multiple polls in the same rendered frame
+	///   return true, while subsequent rendered frames return false (no duplicate
+	///   menu taps and no re-latching of ground <c>jumpRequested</c>).
+	///
 	/// <see cref="AndroidLifecycle.LateUpdate"/> (last, via
 	/// <c>[DefaultExecutionOrder(1000)]</c>) pumps <see cref="LateFrame"/> after
-	/// all of them, so an edge injected any time before <c>LateUpdate</c> is
-	/// still live for every remaining consumer of that frame.
-	///
-	/// Exactly-once delivery: each edge carries the <see cref="UnityEngine.Time.frameCount"/>
-	/// it was injected on plus a seen flag set by the first <c>GetButtonDown</c> /
-	/// <c>GetButtonUp</c> poll. <see cref="LateFrame"/> clears an edge once it
-	/// has been observed (normal case: injected early, read, cleared same frame)
-	/// but preserves an edge injected AFTER the frame's consumers ran (e.g. an
-	/// overlay <c>Update</c> ordered after <c>Player</c>) so it is delivered on
-	/// the next frame instead of being silently dropped. A 2-frame max age
-	/// bounds stale edges that no consumer ever polls. Duplicate delivery across
-	/// two <c>Update</c> ticks cannot happen: <c>LateFrame</c> clears every
-	/// observed edge at the end of its frame.
+	/// all consumers. An edge is cleared once both phases have seen it, or
+	/// immediately while paused (<c>Time.timeScale &lt;= 0f</c>, so paused menus
+	/// never accumulate edges). An edge injected after its frame's consumers ran
+	/// (unseen) is preserved so it is delivered on the next frame's phase instead
+	/// of being silently dropped; an edge no consumer ever polls is dropped after
+	/// <see cref="MaxEdgeAgeFrames"/> frames (covers high refresh rates up to
+	/// 240+ Hz and brief slow-motion while still expiring in ~100 ms at 60 fps).
 	///
 	/// Zero per-frame GC: fixed-size arrays indexed by action id (no
 	/// <c>Dictionary</c>, no boxing, no per-poll allocation). <c>LateFrame</c>
@@ -70,12 +83,28 @@ namespace Reptile.AndroidPort
 
 		private readonly int[] upFrame = new int[MaxActionId];
 
-		private readonly bool[] downSeen = new bool[MaxActionId];
+		private readonly bool[] downSeenUpdate = new bool[MaxActionId];
 
-		private readonly bool[] upSeen = new bool[MaxActionId];
+		private readonly bool[] upSeenUpdate = new bool[MaxActionId];
 
-		/// <summary>Edges older than this many frames are dropped even if unread.</summary>
-		private const int MaxEdgeAgeFrames = 2;
+		private readonly int[] downUpdateFrame = new int[MaxActionId];
+
+		private readonly int[] upUpdateFrame = new int[MaxActionId];
+
+		private readonly bool[] downSeenFixed = new bool[MaxActionId];
+
+		private readonly bool[] upSeenFixed = new bool[MaxActionId];
+
+		private readonly double[] downFixedTime = new double[MaxActionId];
+
+		private readonly double[] upFixedTime = new double[MaxActionId];
+
+		/// <summary>
+		/// Edges older than this many frames are dropped even if unread (handles
+		/// high refresh rates up to 240+ Hz and brief slow-motion while bounding
+		/// stale edges to ~100 ms at 60 fps).
+		/// </summary>
+		private const int MaxEdgeAgeFrames = 6;
 
 		public bool IsConnected => Enabled;
 
@@ -122,32 +151,69 @@ namespace Reptile.AndroidPort
 			return prevHeld[trInputId];
 		}
 
+		/// <summary>
+		/// Press edge query, delivered once per consumer phase: <c>FixedUpdate</c>
+		/// polls are deduplicated per fixed step via <c>Time.fixedTimeAsDouble</c>
+		/// (so multiple FixedUpdate steps in one rendered frame cannot re-deliver),
+		/// while <c>Update</c> / <c>LateUpdate</c> polls are deduplicated per
+		/// rendered frame via <c>Time.frameCount</c>. See the class remarks.
+		/// </summary>
 		public bool GetButtonDown(int trInputId)
 		{
-			if (!Enabled || !InRange(trInputId))
+			if (!Enabled || !InRange(trInputId) || !down[trInputId])
 			{
 				return false;
 			}
-			if (down[trInputId])
+			if (UnityEngine.Time.inFixedTimeStep)
 			{
-				downSeen[trInputId] = true;
+				double fixedTime = UnityEngine.Time.fixedTimeAsDouble;
+				if (!downSeenFixed[trInputId])
+				{
+					downSeenFixed[trInputId] = true;
+					downFixedTime[trInputId] = fixedTime;
+					return true;
+				}
+				return downFixedTime[trInputId] == fixedTime;
+			}
+			int frame = UnityEngine.Time.frameCount;
+			if (!downSeenUpdate[trInputId])
+			{
+				downSeenUpdate[trInputId] = true;
+				downUpdateFrame[trInputId] = frame;
 				return true;
 			}
-			return false;
+			return downUpdateFrame[trInputId] == frame;
 		}
 
+		/// <summary>
+		/// Release edge query, with the same two-phase dedup rules as
+		/// <see cref="GetButtonDown"/>.
+		/// </summary>
 		public bool GetButtonUp(int trInputId)
 		{
-			if (!Enabled || !InRange(trInputId))
+			if (!Enabled || !InRange(trInputId) || !up[trInputId])
 			{
 				return false;
 			}
-			if (up[trInputId])
+			if (UnityEngine.Time.inFixedTimeStep)
 			{
-				upSeen[trInputId] = true;
+				double fixedTime = UnityEngine.Time.fixedTimeAsDouble;
+				if (!upSeenFixed[trInputId])
+				{
+					upSeenFixed[trInputId] = true;
+					upFixedTime[trInputId] = fixedTime;
+					return true;
+				}
+				return upFixedTime[trInputId] == fixedTime;
+			}
+			int frame = UnityEngine.Time.frameCount;
+			if (!upSeenUpdate[trInputId])
+			{
+				upSeenUpdate[trInputId] = true;
+				upUpdateFrame[trInputId] = frame;
 				return true;
 			}
-			return false;
+			return upUpdateFrame[trInputId] == frame;
 		}
 
 		/// <summary>Set a virtual axis value (-1..1) for a <see cref="TRInputId"/> action.</summary>
@@ -170,7 +236,11 @@ namespace Reptile.AndroidPort
 			held[trInputId] = heldValue;
 		}
 
-		/// <summary>Inject a single-frame press (down + held, consumed via <see cref="LateFrame"/>).</summary>
+		/// <summary>
+		/// Inject a press edge (down + held). Both the <c>FixedUpdate</c> and
+		/// <c>Update</c> seen flags are reset so the edge is delivered to each
+		/// phase once; consumption / clearing happens in <see cref="LateFrame"/>.
+		/// </summary>
 		public void PressButton(int trInputId)
 		{
 			if (!InRange(trInputId))
@@ -179,11 +249,12 @@ namespace Reptile.AndroidPort
 			}
 			held[trInputId] = true;
 			down[trInputId] = true;
-			downSeen[trInputId] = false;
+			downSeenUpdate[trInputId] = false;
+			downSeenFixed[trInputId] = false;
 			downFrame[trInputId] = UnityEngine.Time.frameCount;
 		}
 
-		/// <summary>Inject a single-frame release.</summary>
+		/// <summary>Inject a release edge (resets both phase seen flags).</summary>
 		public void ReleaseButton(int trInputId)
 		{
 			if (!InRange(trInputId))
@@ -192,7 +263,8 @@ namespace Reptile.AndroidPort
 			}
 			held[trInputId] = false;
 			up[trInputId] = true;
-			upSeen[trInputId] = false;
+			upSeenUpdate[trInputId] = false;
+			upSeenFixed[trInputId] = false;
 			upFrame[trInputId] = UnityEngine.Time.frameCount;
 		}
 
@@ -200,28 +272,34 @@ namespace Reptile.AndroidPort
 		/// Call once per frame (after gameplay polling) to snapshot previous-frame
 		/// state and clear consumed edges. Runs from
 		/// <see cref="AndroidLifecycle.LateUpdate"/> (last via
-		/// <c>[DefaultExecutionOrder(1000)]</c>), so every <c>Update</c> consumer
-		/// has already polled. An edge injected after its frame's consumers ran
-		/// (unseen) is preserved for exactly one more frame instead of being
-		/// dropped; an edge no consumer ever polls is dropped after
-		/// <see cref="MaxEdgeAgeFrames"/> frames. No allocation (fixed table walk).
+		/// <c>[DefaultExecutionOrder(1000)]</c>), so every <c>FixedUpdate</c> and
+		/// <c>Update</c> consumer has already polled. An edge is cleared once
+		/// BOTH phases have seen it, or immediately when paused
+		/// (<c>Time.timeScale &lt;= 0f</c>, so paused menus never accumulate
+		/// edges). An edge injected after its frame's consumers ran (unseen) is
+		/// preserved for the next frame's phase instead of being dropped; an edge
+		/// no consumer ever polls is dropped after <see cref="MaxEdgeAgeFrames"/>
+		/// frames. No allocation (fixed table walk).
 		/// </summary>
 		public void LateFrame()
 		{
 			int frame = UnityEngine.Time.frameCount;
+			bool paused = UnityEngine.Time.timeScale <= 0f;
 			for (int i = 0; i < MaxActionId; i++)
 			{
 				prevAxes[i] = axes[i];
 				prevHeld[i] = held[i];
-				if (down[i] && (downSeen[i] || frame - downFrame[i] >= MaxEdgeAgeFrames))
+				if (down[i] && ((downSeenUpdate[i] && (downSeenFixed[i] || paused)) || frame - downFrame[i] >= MaxEdgeAgeFrames))
 				{
 					down[i] = false;
-					downSeen[i] = false;
+					downSeenUpdate[i] = false;
+					downSeenFixed[i] = false;
 				}
-				if (up[i] && (upSeen[i] || frame - upFrame[i] >= MaxEdgeAgeFrames))
+				if (up[i] && ((upSeenUpdate[i] && (upSeenFixed[i] || paused)) || frame - upFrame[i] >= MaxEdgeAgeFrames))
 				{
 					up[i] = false;
-					upSeen[i] = false;
+					upSeenUpdate[i] = false;
+					upSeenFixed[i] = false;
 				}
 			}
 		}
@@ -235,8 +313,14 @@ namespace Reptile.AndroidPort
 			Array.Clear(prevHeld, 0, prevHeld.Length);
 			Array.Clear(down, 0, down.Length);
 			Array.Clear(up, 0, up.Length);
-			Array.Clear(downSeen, 0, downSeen.Length);
-			Array.Clear(upSeen, 0, upSeen.Length);
+			Array.Clear(downSeenUpdate, 0, downSeenUpdate.Length);
+			Array.Clear(upSeenUpdate, 0, upSeenUpdate.Length);
+			Array.Clear(downSeenFixed, 0, downSeenFixed.Length);
+			Array.Clear(upSeenFixed, 0, upSeenFixed.Length);
+			Array.Clear(downUpdateFrame, 0, downUpdateFrame.Length);
+			Array.Clear(upUpdateFrame, 0, upUpdateFrame.Length);
+			Array.Clear(downFixedTime, 0, downFixedTime.Length);
+			Array.Clear(upFixedTime, 0, upFixedTime.Length);
 		}
 
 		/// <summary>
@@ -252,8 +336,14 @@ namespace Reptile.AndroidPort
 			Array.Clear(prevHeld, 0, prevHeld.Length);
 			Array.Clear(down, 0, down.Length);
 			Array.Clear(up, 0, up.Length);
-			Array.Clear(downSeen, 0, downSeen.Length);
-			Array.Clear(upSeen, 0, upSeen.Length);
+			Array.Clear(downSeenUpdate, 0, downSeenUpdate.Length);
+			Array.Clear(upSeenUpdate, 0, upSeenUpdate.Length);
+			Array.Clear(downSeenFixed, 0, downSeenFixed.Length);
+			Array.Clear(upSeenFixed, 0, upSeenFixed.Length);
+			Array.Clear(downUpdateFrame, 0, downUpdateFrame.Length);
+			Array.Clear(upUpdateFrame, 0, upUpdateFrame.Length);
+			Array.Clear(downFixedTime, 0, downFixedTime.Length);
+			Array.Clear(upFixedTime, 0, upFixedTime.Length);
 		}
 	}
 }

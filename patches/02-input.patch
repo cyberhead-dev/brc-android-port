@@ -1267,7 +1267,7 @@ index 2b716f8..8b243bb 100644
  		{
  			ReInput.ControllerConnectedEvent -= OnRewiredControllerConnected;
 diff --git a/Assets/Scripts/Assembly-CSharp/Reptile/GraffitiGame.cs b/Assets/Scripts/Assembly-CSharp/Reptile/GraffitiGame.cs
-index 1463146..d835c5a 100644
+index 1463146..dc9ce28 100644
 --- a/Assets/Scripts/Assembly-CSharp/Reptile/GraffitiGame.cs
 +++ b/Assets/Scripts/Assembly-CSharp/Reptile/GraffitiGame.cs
 @@ -4,6 +4,9 @@ using Kaj.SimpleEasing;
@@ -1338,7 +1338,7 @@ index 1463146..d835c5a 100644
  				sprayWait -= Core.dt;
  				TargetingUpdate();
  				UpdateMainStateVisual();
-@@ -710,7 +741,118 @@ namespace Reptile
+@@ -710,7 +741,123 @@ namespace Reptile
  			Object.Destroy(m_LineMaterial);
  			unlockedGraffiti.Clear();
  			ClearGraffitiTextLocalization();
@@ -1391,6 +1391,10 @@ index 1463146..d835c5a 100644
 +					{
 +						continue;
 +					}
++					if (AndroidPort.AndroidTouchOverlay.IsTouchCapturedByOverlay(touch.fingerId, touch.position))
++					{
++						continue;
++					}
 +					androidTouchFingerId = touch.fingerId;
 +					break;
 +				}
@@ -1410,7 +1414,8 @@ index 1463146..d835c5a 100644
 +						break;
 +					}
 +				}
-+				if (!found || activeTouch.phase == TouchPhase.Ended || activeTouch.phase == TouchPhase.Canceled)
++				if (!found || activeTouch.phase == TouchPhase.Ended || activeTouch.phase == TouchPhase.Canceled
++					|| AndroidPort.AndroidTouchOverlay.IsFingerOwnedByOverlay(androidTouchFingerId))
 +				{
 +					ResetAndroidTouchDrag();
 +				}

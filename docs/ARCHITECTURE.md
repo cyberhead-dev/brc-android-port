@@ -161,10 +161,20 @@ The port adds:
   on-screen touch overlay (`AndroidTouchOverlay` / `AndroidTouchSettings`):
   floating stick, look pad, context-aware buttons, `TOUCH OVERLAY: AUTO /
   ALWAYS ON / OFF`, `WITH CONTROLLER: DISABLE TOUCH / ALLOW TOUCH`, opacity, size
-  and look sensitivity under **Options → Game → Touch Controls**.
-- Direct touchscreen graffiti line-dragging (`GraffitiGame` +
-  `AndroidTouchOverlay`) projects fingers through the spray camera onto active
-  spray nodes — works even with the touch overlay off or a controller connected.
+  and look sensitivity under **Options → Game → Touch Controls**. Button edges
+  use two-phase exactly-once tracking — `FixedUpdate` polls deduplicate per
+  `Time.fixedTimeAsDouble` step; `Update`/`LateUpdate` polls deduplicate per
+  `Time.frameCount` — so fixed-step checks (JUMP, SLIDE, TRICK, STYLE, DANCE,
+  spray start) see a touch press on non-ground surfaces without double-firing
+  across multiple fixed steps or paused menus. There is no dedicated touch WALK
+  button: analog stick tilt already controls walk/run speed.
+- Graffiti touch input (`GraffitiGame` + `AndroidTouchOverlay`) supports **both**
+  direct touch line-dragging (fingers projected through the spray camera onto
+  active spray nodes, working even with the touch overlay off or a controller
+  connected) and a compact bottom-left on-screen Graffiti stick (`StickGraffiti`,
+  clear of all left-side spray targets at 16:9 / 20:9 / 21:9 / 4:3); overlay
+  touch ownership (`IsTouchCapturedByOverlay` / `IsFingerOwnedByOverlay`) keeps
+  stick touches from hijacking swipe aim.
 
 Per-frame cost is zero-allocation by construction: no `GetJoystickNames()`
 string churn, no per-frame dictionary lookups.

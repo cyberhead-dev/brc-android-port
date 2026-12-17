@@ -3,15 +3,18 @@
 This directory holds the **Track B** clean-room patchset for the Bomb Rush
 Cyberfunk Android port.
 
-**Status: ✅ Generated & Verified (2026-12-16, v1.1.0 refresh — baseline: GOG `1.0.20385` Patch 3, AssetRipper 2.0.0).**
+**Status: ✅ Generated & Verified (2026-12-17, v1.1.1 hotfix refresh — baseline: GOG `1.0.20385` Patch 3, AssetRipper 2.0.0).**
 
 This directory holds **11 unified patch files covering 107 modified game files**
 (96 `Assembly-CSharp` files incl. 9 Patch 3 GOG Galaxy `#if !UNITY_ANDROID`
 guards, 9 `ProjectSettings/*` files, `Packages/manifest.json`, and
 `Assets/MonoBehaviour/coreAssetBundleCollection.asset`), verified with
-**zero-fuzz `git apply --check`** on an independent fresh `1.0.20385` export
-and a clean Unity `2021.3.27f1` Android batchmode compile (**0 `error CS`**,
-**0 `Shader error`** after `FixWindowsOnlyPlugins.Apply`).
+**zero-fuzz `git apply --check`** on a fresh AssetRipper 2.0.0 `1.0.20385`
+export and a clean Unity `2021.3.27f1` Android batchmode compile (**0
+`error CS`**, **0 `Shader error`** after `FixWindowsOnlyPlugins.Apply`).
+The v1.1.1 hotfix refreshed **2** of those files (`GraffitiGame.cs` in
+`02-input.patch` and `ProjectSettings.asset` in `09-projectsettings.patch`) —
+same 11 patches / 107 files.
 
 None of the original source files are redistributed here: they are derived from
 a decompilation of Team Reptile's commercial `Assembly-CSharp.dll`. See
@@ -307,6 +310,18 @@ third fresh export.
 ---
 
 ## Remaining work
+
+### ☑ v1.1.1 hotfix patchset refresh — DONE (2026-12-17)
+
+- [x] Refreshed **2** files for the APK-only v1.1.1 touch-controls hotfix (same
+      **107 files / 11 patches**):
+      `Assets/Scripts/Assembly-CSharp/Reptile/GraffitiGame.cs` in
+      `02-input.patch` (dual Graffiti touch exclusion in
+      `UpdateAndroidTouchDrag`) and `ProjectSettings/ProjectSettings.asset` in
+      `09-projectsettings.patch` (`AndroidBundleVersionCode: 3`).
+- [x] Verified all **11/11 patches zero-fuzz** on a fresh AssetRipper 2.0.0
+      export of GOG `1.0.20385`; the refreshed C# compiled clean
+      (`0 error CS` / `0 Shader error`) in the v1.1.1 playtest build.
 
 ### ☑ v1.1.0 patchset refresh — DONE (2026-12-16)
 

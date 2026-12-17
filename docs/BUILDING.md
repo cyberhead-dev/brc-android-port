@@ -57,7 +57,7 @@ assets. There are two ways to run it — the second one is optional:
 │ patched Unity project     │
 └──────┬─────────────┬──────┘
        │             │
-       │             └──▶ BuildAndroidApk  ──▶ brc-android-v1.1.0.apk
+       │             └──▶ BuildAndroidApk  ──▶ brc-android-v1.1.1.apk
        │                                        (+ embedded common_game_shaders)
        ▼
 BuildAndroidAssetBundles
@@ -477,8 +477,8 @@ Expected log line:
 Build result: Succeeded in 12.6s
 ```
 
-and a `~27.8 MiB` APK whose only permission is `VIBRATE`. The v1.1.0 build
-stamps `versionCode 2` and accepts both the current shader ABI
+and a `~27.8 MiB` APK whose only permission is `VIBRATE`. The v1.1.1 build
+stamps `versionCode 3` and accepts both the current shader ABI
 (`855d139bfe5014e3`) and v1.0.0's (`56aec816bd002be3`) for seamless in-place
 upgrades.
 
@@ -548,10 +548,10 @@ keytool -genkeypair -v \
 # then re-sign the build output (a debug-signed APK by default):
 apksigner sign \
   --ks brc-android-release.jks --ks-key-alias brc-android \
-  --out brc-android-v1.1.0.apk \
+  --out brc-android-v1.1.1.apk \
   builds/brc-playtest.apk
 
-apksigner verify --print-certs brc-android-v1.1.0.apk
+apksigner verify --print-certs brc-android-v1.1.1.apk
 ```
 
 `apksigner` ships with the Android SDK build-tools inside the Unity Android

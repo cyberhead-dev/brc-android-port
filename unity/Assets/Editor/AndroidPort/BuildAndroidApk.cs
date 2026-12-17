@@ -540,7 +540,7 @@ public static class BuildAndroidApk
 
         // Identity (was empty `{}` — Gradle needs a real package id).
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, PackageId);
-        PlayerSettings.Android.bundleVersionCode = 2;
+        PlayerSettings.Android.bundleVersionCode = 3;
         // bundleVersion stays 1.0.20385 (synced with GOG Patch 3).
 
         // Orientation: landscape-only (AutoRotation + landscape masks).

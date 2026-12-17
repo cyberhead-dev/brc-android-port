@@ -10,12 +10,57 @@ project's own, not the game's.
 
 ### Planned
 
-- **Release signing & publication of v1.1.0** — sign the staged thin player
-  with the maintainer's permanent release key (`./scripts/build-release-apk.sh`)
-  and publish it with refreshed `SHA256SUMS.txt`.
 - **`D4-02` clean-install end-to-end verification gate** — full uninstall →
   install → first-run setup → SAF import → all 8 stages → controller + haptics →
   save/relaunch.
+
+---
+
+## [1.1.1] — 2026-12-17
+
+Touch-controls hotfix: fixed-step touch button edges (JUMP, SLIDE, TRICK,
+STYLE, DANCE, SPRAY start), the redundant touch WALK button removed, and dual
+swipe + on-screen stick Graffiti input. APK-only update over v1.1.0 / v1.0.0
+with zero asset re-conversion or re-import.
+
+### Fixed
+
+- **Touch JUMP (and other fixed-step `*ButtonNew` touch inputs) on non-ground
+  surfaces** — touch button edges injected during `Update` are now delivered to
+  both `Update` and the next `FixedUpdate` via phase-aware edge tracking in
+  `VirtualAndroidInput` (`downSeenUpdate`/`downUpdateFrame` keyed by
+  `Time.frameCount`, `downSeenFixed`/`downFixedTime` keyed by
+  `Time.fixedTimeAsDouble`, symmetric `up*` release arrays, zero per-frame GC).
+  Fixes touch **JUMP** failing on grind rails, wallrides/billboards, handplant
+  poles, air dash, ground-trick jump, headspin/sit exit and movestyle-switch
+  jump, plus fixed-step `*ButtonNew` touch buttons — **SLIDE**, **TRICK 1/2/3**,
+  **STYLE**, **DANCE**, slide single-boost and **SPRAY** start. `LateFrame()`
+  clears an edge once both phases have observed it (or immediately while paused
+  so menus never accumulate edges) and `MaxEdgeAgeFrames` is raised `2 → 6`
+  (multi-`FixedUpdate` frames deduplicate per fixed step; menus and rapid taps
+  never double-fire).
+- **Graffiti touch aim vs overlay stick race** — `GraffitiGame` now ignores
+  touch fingers owned by an active overlay widget
+  (`AndroidTouchOverlay.IsTouchCapturedByOverlay` / `IsFingerOwnedByOverlay`),
+  so touching or dragging the Graffiti stick can never hijack swipe aim.
+
+### Changed
+
+- **Removed redundant touch `WALK` button** — the top-left gameplay overlay no
+  longer shows `WALK`; analog touch-stick tilt already controls walk/run speed,
+  and the physical gamepad **L3** walk modifier is unchanged.
+- **Dual Graffiti touch input** — Graffiti supports both direct swipe-to-spray
+  and an on-screen left stick (`StickGraffiti` in a compact bottom-left zone
+  clear of all left-side spray targets at 16:9 / 20:9 / 21:9 / 4:3) alongside
+  the top-right `CANCEL` pill.
+- **`AndroidBundleVersionCode` bumped `2 → 3`** (`versionName` stays
+  `1.0.20385`; shader ABI unchanged at `855d139bfe5014e3`, v1.0.0's
+  `56aec816bd002be3` still accepted) — APK-only drop-in upgrade over `v1.1.0`
+  or `v1.0.0` with **zero asset re-conversion or re-import**.
+- **Track B patchset** — `02-input.patch` (`GraffitiGame.cs`) and
+  `09-projectsettings.patch` (`AndroidBundleVersionCode: 3`) refreshed; still
+  **11 patches covering 107 files**. Converter `1.2.0` and the donor pack are
+  unchanged.
 
 ---
 
@@ -199,5 +244,6 @@ First staging release of the thinned, BYO-GOG Android ARM64 port.
 
 | This project | Converter | GOG sources | Unity | APK |
 |---|---|---|---|---|
+| `1.1.1` | `1.2.0` | `1.0.19975`, `1.0.20385` | `2021.3.27f1` | thin, `arm64-v8a`, `versionCode 3` |
 | `1.1.0` | `1.2.0` | `1.0.19975`, `1.0.20385` | `2021.3.27f1` | thin, `arm64-v8a`, `versionCode 2` |
 | `1.0.0` | `1.2.0` | `1.0.19975`, `1.0.20385` | `2021.3.27f1` | thin, `arm64-v8a` |

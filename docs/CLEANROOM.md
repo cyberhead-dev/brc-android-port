@@ -90,7 +90,7 @@ current status.
 
 | Artifact | Size | Contains | Provenance | License |
 |---|---|---:|---|---|
-| `brc-android-v1.1.0.apk` | **27.84 MiB** | Unity runtime + this project's `AndroidPort` layer + embedded `common_game_shaders` | Built from the repo + the maintainers' own GOG copy | PolyForm Noncommercial 1.0.0 for our layer; Unity ToS for the runtime |
+| `brc-android-v1.1.1.apk` | **~27.8 MiB** | Unity runtime + this project's `AndroidPort` layer + embedded `common_game_shaders` | Built from the repo + the maintainers' own GOG copy | PolyForm Noncommercial 1.0.0 for our layer; Unity ToS for the runtime |
 | `brc-android-convert-1.2.0.zip` | **~5.3 MiB** | The Python converter + launcher scripts + the donor pack | **Original work** | PolyForm Noncommercial 1.0.0 |
 | `brc-android-donor-pack.zip` | **5.27 MiB** | 51 Unity built-in/UPM compiled shaders + 12 PPv2 compute shaders + CGS catalogue + mesh map | Extracted from a Unity `2021.3.27f1` Android build | **Unity Companion License** (+ TMP / PPv2 package licences) |
 | `SHA256SUMS.txt` | <1 KiB | Checksums | **Original work** | PolyForm Noncommercial 1.0.0 |

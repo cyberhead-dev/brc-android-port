@@ -101,7 +101,7 @@ In particular:
     assets. No Bomb Rush Cyberfunk shader, texture, mesh, audio clip or script
     is present in the donor pack.
 
-  * **`brc-android-v1.1.0.apk`** is the thin Android player. It contains
+  * **`brc-android-v1.1.1.apk`** is the thin Android player. It contains
     **zero** Bomb Rush Cyberfunk art, audio, text, level or font data: no
     textures, no meshes, no music, no `.fods` localization files. It is the
     Unity runtime plus this portable `AndroidPort` layer. All gameplay content
